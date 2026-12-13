@@ -30,7 +30,91 @@ function batch() {
   return { quad, tri, mesh };
 }
 const up = ([x, y, z], n) => [x, y + n, z];
+function profile(b) {
+  const name = b.name || "";
+  if (name === "Migros AVM") return ["MİGROS AVM", "#e86316", "#f2e6d3", 4.5];
+  if (name.includes("TÜYAP")) return ["TÜYAP", "#1b5d9a", "#c7d7df", 5.5];
+  if (name.includes("Adalet Sarayı"))
+    return ["ADALET SARAYI", "#863b34", "#ecd9b5", 3.5];
+  if (name.includes("Atatürk Kültür"))
+    return ["BEYLİKDÜZÜ  •  AKSM", "#007977", "#c1b8ab", 3.1];
+  if (name.startsWith("Innovia 2"))
+    return ["İNNOVİA 2", "#2e5367", "#e2dfd9", 4.2];
+  return null;
+}
+function landmark(g, w, group, style, x, z, u, v, top, near) {
+  const [name, accent, stone, bay] = style;
+  const dx = u - x,
+    dz = v - z,
+    len = Math.hypot(dx, dz);
+  if (len < 0.5) return;
+  const nx = dz / len,
+    nz = -dx / len,
+    sign = w.allowed((x + u) / 2 + nx * 0.4, (z + v) / 2 + nz * 0.4) ? 1 : -1;
+  const pt = (t, y, d) => [
+    x + dx * t + nx * d * sign,
+    y,
+    z + dz * t + nz * d * sign,
+  ];
+  const base = Math.min(w.base(x, z), w.base(u, v)) - 1;
+  function strip(a, b, y, h, d, c) {
+    g.quad(pt(a, y, d), pt(b, y, d), pt(b, y + h, d), pt(a, y + h, d), c);
+  }
+  strip(0, 1, top - 0.15, 1.4, 0.32, stone);
+  strip(0, 1, top - 0.62, 0.62, 0.34, accent);
+  g.quad(
+    pt(0, top, 0),
+    pt(1, top, 0),
+    pt(1, top, 0.32),
+    pt(0, top, 0.32),
+    stone,
+  );
+  if (!near) return;
+  let count = Math.max(1, Math.round(len / bay));
+  for (let i = 0; i < count; i++) {
+    let a = i / count,
+      b = Math.min(1, a + 0.38 / len);
+    strip(a, b, base, top - base, 0.35, stone);
+    g.quad(
+      pt(a, base, 0),
+      pt(a, top, 0),
+      pt(a, top, 0.35),
+      pt(a, base, 0.35),
+      "#988e7e",
+    );
+    if (name === "TÜYAP" && i % 2 === 0 && i + 2 <= count)
+      g.tri(
+        pt(a, top + 1.2, 0.2),
+        pt(a + 1 / count, top + 2.8, 0.2),
+        pt(a + 2 / count, top + 1.2, 0.2),
+        "#c7d7df",
+      );
+  }
+  if (len < 18) return;
+  let canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 116;
+  let ctx = canvas.getContext("2d");
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 768, 116);
+  ctx.fillStyle = "#fffaf2";
+  ctx.textAlign = "center";
+  ctx.font = "900 76px Arial";
+  ctx.fillText(name, 384, 86, 724);
+  let tex = new T.CanvasTexture(canvas);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 4;
+  let width = Math.min(len * 0.8, name === "TÜYAP" ? 15 : 22);
+  let logo = new T.Mesh(
+    new T.PlaneGeometry(width, (width * 116) / 768),
+    new T.MeshBasicMaterial({ map: tex }),
+  );
+  logo.rotation.y = Math.atan2(nx * sign, nz * sign);
+  logo.position.set(...pt(0.5, top + 0.48, 0.55));
+  group.add(logo);
+}
 function building(g, b, w, near, group, facades) {
+  const style = profile(b);
   const rings = [b.path, ...b.holes].map((p) =>
     p.slice(0, -1).map(([x, z]) => new T.Vector2(x, z)),
   );
@@ -64,6 +148,8 @@ function building(g, b, w, near, group, facades) {
         front = [(x + u) / 2, (z + v) / 2, Math.atan2(-dz, dx)];
       }
       facades.wall(g, b, w, x, z, u, v, top, near);
+      if (style && ring === b.path)
+        landmark(g, w, group, style, x, z, u, v, top, near);
     });
   if (!near || !front) return;
   fronts.sort((a, b) => b[3] - a[3]);
@@ -289,7 +375,30 @@ function road(g, w, { p, q, r }, near, props) {
     } else
       for (let k of [-half + 0.2, half - 0.3])
         if (!junction(k)) band(k, k + 0.1, 0.03, "#f4efdc");
-    if (r.major && !junction(0) && Math.floor((p[0] + p[1]) / 7) % 2 === 0)
+    if (r.ref === "D-100") {
+      const lanes = Math.max(2, Math.round(r.width / 3.3));
+      for (let lane = 1; lane < lanes; lane++) {
+        let k = -half + (r.width * lane) / lanes;
+        let mid = p.map((v, i) => (v + q[i]) * 0.5);
+        g.quad(
+          point(p, k, 0.045),
+          point(mid, k, 0.045),
+          point(mid, k + 0.14, 0.045),
+          point(p, k + 0.14, 0.045),
+          "#fff6d7",
+        );
+      }
+      if (!r.bridge && !r.tunnel && !junction(half)) {
+        let a = point(p, half + 0.16),
+          b = point(q, half + 0.16);
+        g.quad(up(a, 0.42), up(b, 0.42), up(b, 0.69), up(a, 0.69), "#b6c1c4");
+        rod(props, a, up(a, 0.68), 0.065, "#677680");
+      }
+    } else if (
+      r.major &&
+      !junction(0) &&
+      Math.floor((p[0] + p[1]) / 7) % 2 === 0
+    )
       band(-0.07, 0.07, 0.04, "#fff5cc");
   }
   if (r.tunnel || r.layer < 0 || r.bridge) {
@@ -299,7 +408,19 @@ function road(g, w, { p, q, r }, near, props) {
         b = point(q, k);
       g.quad(a, b, up(b, roof ? 4.3 : 1), up(a, roof ? 4.3 : 1), "#989d9d");
     }
-    if (roof) band(-half, half, 4.3, "#86878a");
+    if (roof) {
+      band(-half, half, 4.3, "#676c74");
+      for (let k of [-half + 0.5, half - 0.75])
+        band(k, k + 0.24, 4.24, "#fff5ce");
+    }
+    if (
+      r.bridge &&
+      Math.max(p[2], q[2]) > 3 &&
+      Math.floor((p[0] + p[1]) / 6) % 4 === 0
+    ) {
+      let a = point(p, 0);
+      rod(props, up(a, -p[2] - 0.45), up(a, -0.2), 0.88, "#929391");
+    }
     if (r.bridge) band(-half, half, -0.35, "#7e8287");
   }
 }

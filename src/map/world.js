@@ -17,7 +17,32 @@ export function world(m) {
   }
   const shore = coast.sort((a, b) => b.length - a.length)[0];
   const water = [...shore, [shore.at(-1)[0], 9000], [shore[0][0], 9000]];
-  const sea = (x, z) => inside([x, z], water);
+  // Each ray can only intersect edges spanning its strip.
+  function indexedPolygon(points) {
+    const bands = new Map();
+    for (let i = 0; i < points.length; i++) {
+      const [a, b] = points[i],
+        [c, d] = points[(i + 1) % points.length];
+      if (b === d) continue;
+      for (
+        let k = Math.floor(Math.min(b, d) / 32);
+        k <= Math.floor(Math.max(b, d) / 32);
+        k++
+      ) {
+        if (!bands.has(k)) bands.set(k, []);
+        bands.get(k).push({ a, b, c, d });
+      }
+    }
+    return (x, z) => {
+      let hit = false;
+      for (let { a, b, c, d } of bands.get(Math.floor(z / 32)) || []) {
+        if (b > z != d > z && x < ((c - a) * (z - b)) / (d - b) + a) hit = !hit;
+      }
+      return hit;
+    };
+  }
+  const sea = indexedPolygon(water),
+    within = indexedPolygon(m.border);
   const base = (x, z) => Math.max(0.4, height(m.dem, x, z));
   for (let b of m.buildings) {
     let entry = { ...bounds(b.path), b };
@@ -77,7 +102,7 @@ export function world(m) {
   }
   function allowed(x, z) {
     return (
-      inside([x, z], m.border) &&
+      within(x, z) &&
       !sea(x, z) &&
       !blocks
         .search(box(x, z, 0.4))
