@@ -1,3 +1,4 @@
+import { followCamera } from "./camera.js";
 import { lighting } from "./map/light.js";
 import "./style.css";
 import * as T from "three";
@@ -45,6 +46,7 @@ async function start() {
     });
     if (l === m.landmarks[5])
       player.yaw = Math.atan2(l.p[0] - player.x, player.z - l.p[1]);
+    Object.assign(player, w.surface(player.x, player.z, player.h));
     menu.close();
   }
   m.landmarks.forEach((l, i) => {
@@ -60,6 +62,7 @@ async function start() {
   }
   $("#atlas").onclick = $("#map").onclick = $("#close").onclick = toggle;
   const input = controls(player, toggle);
+  const follow = followCamera(scene, camera, menu, w);
   let time = performance.now(),
     hud = 0;
   function frame(now) {
@@ -72,6 +75,8 @@ async function start() {
       : (dt * (run ? 9 : 3.6)) / Math.max(1, Math.hypot(right, forward));
     let dx = step * (Math.cos(a) * right + Math.sin(a) * forward),
       dz = step * (Math.sin(a) * right - Math.cos(a) * forward);
+    const beforeX = player.x,
+      beforeZ = player.z;
     for (let [u, v] of [
       [dx, 0],
       [0, dz],
@@ -86,8 +91,7 @@ async function start() {
     }
     let { x, z, h } = player;
     const dirty = stream(x, z, 2 + quality.selectedIndex);
-    camera.position.set(x, h + 1.82, z);
-    camera.rotation.set(player.pitch, -a, 0, "YXZ");
+    follow(player, dt, x - beforeX, z - beforeZ, run);
     if (now >= hud) {
       hud = now + 100;
       draw(player);
@@ -99,7 +103,7 @@ async function start() {
       $("#guide").textContent =
         target.name +
         " · " +
-        Math.round(Math.hypot(du, dv)) +
+        Math.hypot(du, dv).toFixed(1) +
         " m " +
         ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][
           ((Math.round(((Math.atan2(du, -dv) - a) * 4) / Math.PI) % 8) + 8) % 8
