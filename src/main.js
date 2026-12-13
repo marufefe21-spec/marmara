@@ -1,3 +1,4 @@
+import { navigatorFor } from "./map/routes.js";
 import { followCamera } from "./camera.js";
 import { lighting } from "./map/light.js";
 import "./style.css";
@@ -36,9 +37,48 @@ async function start() {
   }
   onresize = quality.onchange = resize;
   resize();
+  const nav = navigatorFor(m, w),
+    note = menu.querySelector("p");
+  const buttons = document.createElement("div"),
+    travel = document.createElement("button"),
+    routeMode = document.createElement("button"),
+    stop = document.createElement("button");
+  buttons.style.cssText = "display:flex;gap:6px;margin:8px 0;flex-wrap:wrap";
+  buttons.append(travel, routeMode, stop);
+  $("#dest").before(buttons);
+  travel.textContent = "Hızlı yolculuk";
+  routeMode.textContent = "GPS rotası";
+  stop.textContent = "Bitir";
+  let routing = false,
+    arrival = "";
+  function mode(isRoute) {
+    routing = isRoute;
+    for (let b of [travel, routeMode]) {
+      const active = (b === routeMode) === routing;
+      b.style.background = active ? "#226257" : "#142d3d";
+      b.setAttribute("aria-pressed", active);
+    }
+    note.textContent = nav.active
+      ? "Aktif rota · " + target.name
+      : routing
+        ? "Yürüyerek gideceğin hedefi seç"
+        : "Hızlı yolculuk için bir konum seç";
+    stop.hidden = !nav.active;
+  }
+  travel.onclick = () => mode(false);
+  routeMode.onclick = () => mode(true);
+  stop.onclick = () => {
+    nav.stop();
+    mode(false);
+    arrival = "";
+    menu.close();
+  };
   let player = {},
     target;
   function go(l) {
+    nav.stop();
+    arrival = "";
+    mode(false);
     target = l;
     Object.assign(player, w.spawn(l === m.landmarks[5] ? [2270, -940] : l.p), {
       pitch: -0.035,
@@ -52,17 +92,33 @@ async function start() {
   m.landmarks.forEach((l, i) => {
     let b = document.createElement("button");
     b.textContent = i + 1 + "　" + l.name;
-    b.onclick = () => go(l);
+    b.onclick = () => {
+      if (!routing) return go(l);
+      if (!nav.start([player.x, player.z], l)) {
+        mode(true);
+        note.textContent = "Bir yola yaklaşıp tekrar dene.";
+        return;
+      }
+      arrival = "";
+      target = l;
+      mode(true);
+      menu.close();
+    };
     $("#dest").append(b);
   });
   go(m.landmarks[0]);
   function toggle() {
     if (menu.open) menu.close();
-    else menu.showModal();
+    else {
+      mode(nav.active);
+      menu.showModal();
+      menu.scrollTop = 0;
+    }
   }
   $("#atlas").onclick = $("#map").onclick = $("#close").onclick = toggle;
   const input = controls(player, toggle);
   const follow = followCamera(scene, camera, menu, w);
+  document.querySelector("header i").textContent = "04";
   let time = performance.now(),
     hud = 0;
   function frame(now) {
@@ -94,20 +150,33 @@ async function start() {
     follow(player, dt, x - beforeX, z - beforeZ, run);
     if (now >= hud) {
       hud = now + 100;
-      draw(player);
+      const route = nav.update([x, z]);
+      draw(player, route?.points);
       $("#street").textContent = player.street || target.name;
       $("#alt").textContent =
         Math.round(h) + " m rakım  ·  " + (41 - z / 111054).toFixed(4) + "° K";
-      let du = target.p[0] - x,
-        dv = target.p[1] - z;
+      const aim = route?.aim || target.p;
+      let du = aim[0] - x,
+        dv = aim[1] - z;
       $("#guide").textContent =
         target.name +
         " · " +
-        Math.hypot(du, dv).toFixed(1) +
+        (route?.aim
+          ? "GPS " + Math.round(route.remaining)
+          : Math.hypot(du, dv).toFixed(1)) +
         " m " +
         ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"][
           ((Math.round(((Math.atan2(du, -dv) - a) * 4) / Math.PI) % 8) + 8) % 8
         ];
+      if (route?.arrived || route?.error) {
+        arrival = route.arrived
+          ? "Varış · " + route.arrived
+          : "Rota bağlantısı kesildi";
+        setTimeout(() => {
+          arrival = "";
+        }, 4500);
+      }
+      if (arrival) $("#guide").textContent = arrival;
     }
     illuminate(camera, now, dirty, quality.selectedIndex);
     renderer.render(scene, camera);
