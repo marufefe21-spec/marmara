@@ -1,0 +1,207 @@
+﻿* {
+  box-sizing: border-box;
+  touch-action: none;
+  user-select: none;
+}
+body {
+  margin: 0;
+  background: #162939;
+  font: 14px system-ui;
+  color: white;
+  overflow: hidden;
+}
+#view {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+}
+header,
+aside,
+#keys,
+#guide,
+footer,
+#pad,
+#run,
+#loading {
+  position: fixed;
+}
+header,
+aside,
+#keys,
+#guide,
+button,
+select,
+dialog {
+  background: #102735e8;
+  color: white;
+  border: 1px solid #ffffff22;
+  border-radius: 14px;
+}
+header {
+  top: 18px;
+  left: 18px;
+  padding: 15px 20px;
+  max-width: 48vw;
+}
+b {
+  letter-spacing: 3px;
+  font-size: 12px;
+  color: #7ce6cb;
+}
+i {
+  color: #ffcc72;
+}
+strong {
+  display: block;
+  margin: 5px 0;
+  font-size: 18px;
+}
+small,
+p {
+  color: #b2c8d2;
+}
+aside {
+  right: 18px;
+  top: 18px;
+  width: min(220px, 36vw);
+  padding: 6px;
+}
+#map {
+  width: 100%;
+  border-radius: 10px;
+}
+button,
+select {
+  cursor: pointer;
+  font: inherit;
+  padding: 10px;
+}
+#atlas {
+  width: 100%;
+  border: none;
+  background: transparent;
+}
+button:hover {
+  background: #226257 !important;
+}
+#guide,
+#keys {
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  text-align: center;
+}
+#guide {
+  top: 22px;
+  color: #ffdb98;
+}
+#keys {
+  bottom: 30px;
+  white-space: nowrap;
+}
+footer {
+  bottom: 2px;
+  right: 5px;
+  font-size: 10px;
+  background: #10273599;
+}
+a {
+  color: white;
+}
+dialog {
+  width: min(400px, 92vw);
+  max-height: 90dvh;
+  padding: 22px;
+  touch-action: pan-y;
+}
+dialog * {
+  touch-action: pan-y;
+}
+dialog::backdrop {
+  background: #10273588;
+}
+#close {
+  float: right;
+  font-size: 24px;
+}
+h2 {
+  margin: 5px 0;
+}
+#dest {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+#dest button {
+  text-align: left;
+}
+select {
+  background: #18454e;
+}
+#loading {
+  inset: 0;
+  background: #102735;
+  display: grid;
+  place-items: center;
+  letter-spacing: 2px;
+}
+#pad,
+#run {
+  display: none;
+  bottom: 38px;
+  border-radius: 50%;
+  background: #17334477;
+  border: 2px solid #ffffff88;
+}
+#pad {
+  width: 124px;
+  height: 124px;
+  left: 28px;
+}
+#pad div {
+  width: 48px;
+  height: 48px;
+  margin: 36px;
+  border-radius: 50%;
+  background: #fffd;
+}
+#run {
+  right: 35px;
+  width: 76px;
+  height: 76px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #pad,
+  #run {
+    display: block;
+  }
+  #keys {
+    display: none;
+  }
+  header {
+    padding: 10px;
+    top: 10px;
+    left: 10px;
+  }
+  strong {
+    font-size: 14px;
+  }
+  aside {
+    right: 10px;
+    top: 10px;
+    max-width: 30vh;
+  }
+  #guide {
+    top: auto;
+    bottom: 12px;
+    font-size: 11px;
+    padding: 6px;
+  }
+  #atlas {
+    font-size: 12px;
+    padding: 5px;
+  }
+  footer {
+    font-size: 8px;
+  }
+}

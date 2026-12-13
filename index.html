@@ -1,0 +1,51 @@
+﻿<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <title>Marmara • Batı İstanbul</title>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <header>
+      <b>MARMARA <i>01</i></b
+      ><strong id="street">Batı İstanbul</strong><small id="alt"></small>
+    </header>
+    <aside>
+      <canvas id="map" width="420" height="420"></canvas
+      ><button id="atlas">Haritayı aç ↗</button>
+    </aside>
+    <div id="guide"></div>
+    <div id="keys">
+      W A S D &nbsp; Yürü　 Shift &nbsp; Koş　 Sürükle &nbsp; Bak　 M &nbsp;
+      Harita
+    </div>
+    <div id="pad"><div></div></div>
+    <button id="run">Koş</button>
+    <dialog>
+      <button id="close">×</button>
+      <h2>Batı İstanbul</h2>
+      <p>Hızlı yolculuk</p>
+      <div id="dest"></div>
+      <label
+        >Görüş mesafesi
+        <select id="quality">
+          <option>Düşük</option>
+          <option>Orta</option>
+          <option>Yüksek</option>
+        </select></label
+      >
+    </dialog>
+    <footer>
+      <a href="https://www.openstreetmap.org/copyright"
+        >© OpenStreetMap katkıcıları</a
+      >
+      · AWS Terrain / EU-DEM
+    </footer>
+    <div id="loading">MARMARA　/　Şehir yükleniyor…</div>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
