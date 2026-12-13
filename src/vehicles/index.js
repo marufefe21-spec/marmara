@@ -1,0 +1,235 @@
+﻿import * as T from "three";
+import { fleet } from "./fleet.js";
+import { drive, exitSpot, parking } from "./physics.js";
+import { vehicle } from "./model.js";
+import "./vehicles.css";
+export function garage(scene, camera, w, player, menu) {
+  const $ = (q) => document.querySelector(q);
+  const oldKeys = $("#keys").textContent;
+  const hud = document.createElement("section");
+  hud.id = "motor";
+  hud.innerHTML =
+    '<button id="board"></button><button id="lights">Far</button><output id="meter"><span></span><div><b></b> km/sa　<i></i></div></output><button id="halt">Dur</button><div id="pedals"><button id="brake">Fren<br>Geri</button><button id="gas">Gaz</button></div><output id="warning"></output>';
+  document.body.append(hud);
+  const field = document.createElement("label");
+  field.textContent = "Test aracı ";
+  const select = document.createElement("select");
+  select.id = "fleet";
+  fleet.forEach((spec, i) => select.add(new Option(spec.name, i)));
+  field.append(select);
+  field.style.cssText = "display:block;margin-bottom:12px";
+  menu.querySelector("p").after(field);
+  const cars = new Map();
+  let active = false,
+    lights = false,
+    car,
+    model,
+    gas = false,
+    reverse = false,
+    stop = false,
+    timer;
+  const spec = () => fleet[select.selectedIndex];
+  function warn(msg) {
+    clearTimeout(timer);
+    $("#warning").textContent = msg;
+    timer = setTimeout(() => ($("#warning").textContent = ""), 2500);
+  }
+  function place() {
+    if (model) scene.remove(model.root);
+    const i = select.selectedIndex;
+    if (!cars.has(i)) cars.set(i, vehicle(spec(), i));
+    model = cars.get(i);
+    car = parking(w, player, spec());
+    if (car) {
+      scene.add(model.root);
+      drive(w, car, spec(), 0.05, 0, 0, false);
+      model.update(car, false, false);
+    } else warn("Aracı çağırmak için açık bir alana geç");
+  }
+  function reset() {
+    active = lights = gas = reverse = stop = false;
+    document.body.classList.remove("driving");
+    $("#keys").textContent = oldKeys;
+    select.disabled = false;
+    $("#lights").setAttribute("aria-pressed", "false");
+  }
+  function travel() {
+    reset();
+    place();
+  }
+  select.onchange = () => {
+    if (!active) place();
+  };
+  const near = () =>
+    car && Math.hypot(car.x - player.x, car.z - player.z) <= 5.8;
+  function board() {
+    if (menu.open) return;
+    if (active) {
+      if (Math.abs(car.v) > 0.35) return warn("İnmek için önce dur");
+      let spot = exitSpot(w, car, spec());
+      if (!spot) return warn("İniş alanı kapalı. Aracı biraz ilerlet.");
+      Object.assign(player, spot);
+      car.v = 0;
+      reset();
+      model.update(car, false, false);
+    } else {
+      if (!near()) {
+        place();
+        if (!car) return;
+      }
+      active = true;
+      select.disabled = true;
+      document.body.classList.add("driving");
+      Object.assign(player, {
+        x: car.x,
+        z: car.z,
+        yaw: car.yaw,
+        pitch: 0,
+        h: car.h,
+      });
+      $("#keys").textContent =
+        "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn";
+    }
+    $("#board").blur();
+  }
+  $("#board").onclick = board;
+  $("#lights").onclick = () => {
+    lights = !lights;
+    $("#lights").setAttribute("aria-pressed", lights);
+    $("#lights").blur();
+  };
+  for (let key of ["gas", "brake", "halt"]) {
+    let b = $("#" + key);
+    function hold(v) {
+      if (key === "gas") gas = v;
+      else if (key === "halt") stop = v;
+      else reverse = v;
+      b.classList.toggle("held", v);
+    }
+    b.onpointerdown = (e) => {
+      b.setPointerCapture(e.pointerId);
+      hold(true);
+    };
+    b.onlostpointercapture = b.onpointercancel = () => hold(false);
+  }
+  addEventListener("keydown", (e) => {
+    if (menu.open || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (active && e.code === "Space") {
+      stop = true;
+      e.preventDefault();
+    }
+    if (e.repeat) return;
+    if (e.code === "KeyE") board();
+    if (active && e.code === "KeyL") $("#lights").click();
+  });
+  addEventListener("keyup", (e) => {
+    if (e.code === "Space") stop = false;
+  });
+  addEventListener("blur", () => {
+    gas = reverse = stop = false;
+    if (car) car.v = 0;
+  });
+  const eye = new T.Vector3();
+  function update(dt, right, forward) {
+    const label = active
+      ? "İn · E"
+      : near()
+        ? "Araca bin · E"
+        : "Araç çağır · E";
+    if ($("#board").textContent !== label) $("#board").textContent = label;
+    if (!active) return;
+    const throttle = reverse
+      ? -1
+      : gas
+        ? 1
+        : matchMedia("(pointer:coarse)").matches && Math.abs(forward) < 0.55
+          ? 0
+          : forward;
+    const previousYaw = car.yaw;
+    if (!menu.open)
+      drive(w, car, spec(), dt, right, throttle, stop || (gas && reverse));
+    const yawDiff = player.yaw - previousYaw;
+    Object.assign(player, {
+      x: car.x,
+      z: car.z,
+      h: car.h,
+      street: car.street || "Test sürüşü",
+      yaw:
+        car.yaw + T.MathUtils.clamp(yawDiff, -1.6, 1.6) * Math.exp(-dt * 3.4),
+    });
+    const speed = Math.round(Math.abs(car.v) * 3.6);
+    $("#meter span").textContent = spec().name;
+    $("#meter b").textContent = speed;
+    $("#meter i").textContent =
+      car.v < -0.05
+        ? "R"
+        : speed
+          ? "D" + Math.min(6, 1 + Math.floor(speed / 34))
+          : "P";
+  }
+  function view(third) {
+    const cockpit = !third;
+    model.update(car, cockpit, lights);
+    if (cockpit) {
+      eye
+        .set(-0.34, model.eye, 0.18)
+        .applyQuaternion(model.root.quaternion)
+        .add(model.root.position);
+      camera.position.copy(eye);
+      camera.rotation.set(
+        car.pitch - 0.103 + player.pitch * 0.38,
+        -player.yaw,
+        car.roll * 0.6,
+        "YXZ",
+      );
+    } else {
+      let height = spec().height + 0.28,
+        tilt = T.MathUtils.clamp(
+          0.24 - player.pitch * 0.55 - car.pitch * 0.6,
+          0.04,
+          0.73,
+        );
+      let distance = 7.25 + Math.abs(car.v) * 0.028;
+      const tunnel = car.h < w.base(car.x, car.z) - 4;
+      if (tunnel) tilt = Math.min(0.16, tilt);
+      for (let d = 1.8; d < distance; d += 0.35) {
+        let x = car.x - Math.sin(player.yaw) * d,
+          z = car.z + Math.cos(player.yaw) * d;
+        if (
+          !w.allowed(x, z) ||
+          w.ground(x, z) > car.h + height + Math.sin(tilt) * d - 0.18
+        ) {
+          distance = Math.max(1.4, d - 0.45);
+          break;
+        }
+      }
+      camera.position.set(
+        car.x - Math.sin(player.yaw) * distance,
+        car.h + height + Math.tan(tilt) * distance,
+        car.z + Math.cos(player.yaw) * distance,
+      );
+      camera.rotation.set(-tilt - 0.065, -player.yaw, 0, "YXZ");
+    }
+  }
+  function canWalk(x, z) {
+    if (!car) return true;
+    let u = x - car.x,
+      v = z - car.z,
+      c = Math.cos(car.yaw),
+      s = Math.sin(car.yaw);
+    return (
+      Math.abs(u * c + v * s) > spec().width / 2 + 0.14 ||
+      Math.abs(u * s - v * c) > spec().length / 2 + 0.14
+    );
+  }
+  travel();
+  return {
+    get active() {
+      return active;
+    },
+    travel,
+    update,
+    view,
+    canWalk,
+  };
+}
