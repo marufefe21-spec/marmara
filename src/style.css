@@ -205,3 +205,54 @@ select {
     font-size: 8px;
   }
 }
+
+header,
+aside,
+#keys,
+#guide {
+  background: linear-gradient(130deg, #102336ef, #142638cd);
+  box-shadow: 0 4px 24px #15293828;
+  border: 1px solid #ffffff36;
+}
+aside {
+  width: min(174px, 34vw);
+  padding: 5px;
+}
+#map {
+  display: block;
+}
+#atlas {
+  font-size: 12px;
+  padding: 7px 0;
+}
+#guide {
+  font-size: 13px;
+  max-width: 38vw;
+  border-radius: 24px;
+}
+#keys {
+  font-size: 12px;
+  bottom: 18px;
+  opacity: 0.85;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #guide {
+    max-width: 55vw;
+    bottom: 18px;
+    font-size: 11px;
+  }
+  #pad,
+  #run {
+    bottom: 56px;
+  }
+}
+@media (max-height: 490px) {
+  #pad,
+  #run {
+    bottom: 22px;
+  }
+  #guide {
+    bottom: 12px;
+    max-width: 43vw;
+  }
+}

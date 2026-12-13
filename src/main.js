@@ -1,4 +1,5 @@
-﻿import "./style.css";
+import { lighting } from "./map/light.js";
+import "./style.css";
 import * as T from "three";
 import { world } from "./map/world.js";
 import { streaming } from "./map/render.js";
@@ -15,19 +16,15 @@ async function start() {
     w = world(m),
     draw = radar(m, w);
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(72, 1, 0.075, 1600);
+    camera = new T.PerspectiveCamera(66, 1, 0.075, 1600);
   let renderer = new T.WebGLRenderer({ canvas: $("#view"), antialias: true });
-  scene.background = new T.Color("#abd6eb");
-  scene.fog = new T.Fog("#c3dbe4", 90, 450);
-  scene.add(new T.HemisphereLight(0xfff8ed, 0xbecae0, 1.85));
-  const sun = new T.DirectionalLight(0xfff1d1, 2.1);
-  sun.position.set(-50, 100, 35);
-  scene.add(sun);
+  const illuminate = lighting(scene, renderer);
   const stream = streaming(scene, w, m),
     quality = $("#quality"),
     menu = $("dialog");
   quality.selectedIndex = matchMedia("(pointer:coarse)").matches ? 0 : 1;
   function resize() {
+    camera.fov = innerWidth < innerHeight ? 79 : 66;
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(
@@ -42,7 +39,12 @@ async function start() {
     target;
   function go(l) {
     target = l;
-    Object.assign(player, w.spawn(l.p), { pitch: -0.07 });
+    Object.assign(player, w.spawn(l === m.landmarks[5] ? [2270, -940] : l.p), {
+      pitch: -0.035,
+      street: "",
+    });
+    if (l === m.landmarks[5])
+      player.yaw = Math.atan2(l.p[0] - player.x, player.z - l.p[1]);
     menu.close();
   }
   m.landmarks.forEach((l, i) => {
@@ -83,7 +85,7 @@ async function start() {
       }
     }
     let { x, z, h } = player;
-    stream(x, z, 2 + quality.selectedIndex);
+    const dirty = stream(x, z, 2 + quality.selectedIndex);
     camera.position.set(x, h + 1.82, z);
     camera.rotation.set(player.pitch, -a, 0, "YXZ");
     if (now >= hud) {
@@ -103,6 +105,7 @@ async function start() {
           ((Math.round(((Math.atan2(du, -dv) - a) * 4) / Math.PI) % 8) + 8) % 8
         ];
     }
+    illuminate(camera, now, dirty, quality.selectedIndex);
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
