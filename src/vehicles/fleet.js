@@ -3,6 +3,7 @@
 export const fleet = [
   {
     name: "Fiat Egea · 2020",
+    body: "egea",
     type: "sedan",
     length: 4.53,
     width: 1.79,

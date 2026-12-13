@@ -1,4 +1,5 @@
-﻿import * as T from "three";
+import { buildEgea } from "./egea.js";
+import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
@@ -49,215 +50,251 @@ export function vehicle(spec, index) {
       z,
     );
   }
-  // Cross sections run from grille to trunk in local coordinates.
-  function loft(rows, m) {
-    let pts = [];
-    let rings = rows.map(([z, y, w, base, bw]) => [
-      [-bw, base, z],
-      [-w, y - 0.055, z],
-      [-w * 0.83, y, z],
-      [w * 0.83, y, z],
-      [w, y - 0.055, z],
-      [bw, base, z],
-    ]);
-    for (let i = 1; i < rings.length; i++)
-      for (let j = 0; j < 6; j++) {
-        let a = rings[i - 1],
-          b = rings[i],
-          k = (j + 1) % 6;
-        pts.push(...a[j], ...b[j], ...b[k], ...a[j], ...b[k], ...a[k]);
-      }
-    for (let ring of [rings[0], rings.at(-1)])
-      for (let i = 1; i < 5; i++)
-        pts.push(...ring[0], ...ring[i], ...ring[i + 1]);
-    let geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
-    geo.computeVertexNormals();
-    mesh(outside, geo, m);
-  }
-  const waist = H * 0.625,
-    back = L * (short ? 0.9 : 0.72),
-    rear = back - (short ? 0.26 : 0.63);
-  loft(
-    [
-      [-L, (0.71 * H) / 1.5, W * 0.88, 0.27, W * 0.88],
-      [-L + 0.23, waist - 0.1, W, 0.19, W * 0.98],
-      [-L * 0.55, waist, W, 0.18, W],
-      [L * 0.62, waist + 0.03, W, 0.18, W],
-      [L - 0.16, waist, W * 0.99, 0.21, W * 0.96],
-      [L, waist - 0.065, W * 0.91, 0.27, W * 0.9],
-    ],
-    paint,
-  );
-  loft(
-    [
-      [-L * 0.54, waist + 0.05, W * 0.92, waist - 0.025, W * 0.93],
-      [-L * 0.19, H - 0.04, W * 0.77, waist - 0.025, W * 0.95],
-      [rear, H - 0.04, W * 0.78, waist, W * 0.95],
-      [back, waist + 0.09, W * 0.91, waist - 0.01, W * 0.93],
-    ],
-    glass,
-  );
-  block(
-    outside,
-    paint,
-    0,
-    H - 0.05,
-    (rear - L * 0.19) / 2,
-    W * 1.6,
-    0.105,
-    rear + L * 0.19 + 0.11,
-    0.052,
-  );
-  block(outside, trim, 0, 0.37, -L, 1.39, 0.25, 0.052, 0.025);
-  block(outside, rubber, 0, 0.29, L, 1.48, 0.16, 0.054, 0.026);
-  block(outside, chrome, 0, waist - 0.24, L, 0.94, 0.028, 0.045);
-  if (sport)
-    block(outside, trim, 0, waist + 0.01, L - 0.1, W * 1.86, 0.07, 0.19, 0.024);
   const wheels = [];
-  for (let side of [-1, 1]) {
-    block(outside, trim, side * W, 0.245, 0, 0.07, 0.1, spec.base - 0.56);
-    block(
+  if (spec.body === "egea")
+    buildEgea({
       outside,
       paint,
-      side * (W + 0.062),
-      waist + 0.05,
-      -0.76,
-      0.22,
-      0.13,
-      0.27,
-      0.06,
-    );
-    block(outside, chrome, side * W * 0.958, waist, 0, 0.034, 0.035, L * 1.15);
-    block(
-      outside,
-      paint,
-      side * W * 0.873,
-      (waist + H) / 2,
-      0.22,
-      0.09,
-      H - waist - 0.04,
-      0.12,
-    ).rotation.z = side * 0.29;
-    for (let z of [0, 0.92])
-      if (z === 0 || spec.type !== "coupe")
-        block(outside, chrome, side * W, waist - 0.1, z, 0.048, 0.037, 0.18);
-    block(
-      outside,
-      tail,
-      side * W * 0.68,
-      waist - 0.164,
-      L,
-      0.47,
-      0.145,
-      0.086,
-      0.034,
-    );
-    block(
-      outside,
-      led,
-      side * W * 0.68,
-      waist - 0.125,
-      L + 0.046,
-      0.4,
-      0.023,
-      0.011,
-    );
-    block(
-      outside,
       beam,
-      side * W * 0.68,
-      H * 0.43,
-      -L,
-      0.44,
-      0.127,
-      0.072,
-      0.03,
+      tail,
+      trim,
+      chrome,
+      rubber,
+      block,
+      mesh,
+      wheels,
+      spec,
+    });
+  else {
+    // Cross sections run from grille to trunk in local coordinates.
+    function loft(rows, m) {
+      let pts = [];
+      let rings = rows.map(([z, y, w, base, bw]) => [
+        [-bw, base, z],
+        [-w, y - 0.055, z],
+        [-w * 0.83, y, z],
+        [w * 0.83, y, z],
+        [w, y - 0.055, z],
+        [bw, base, z],
+      ]);
+      for (let i = 1; i < rings.length; i++)
+        for (let j = 0; j < 6; j++) {
+          let a = rings[i - 1],
+            b = rings[i],
+            k = (j + 1) % 6;
+          pts.push(...a[j], ...b[j], ...b[k], ...a[j], ...b[k], ...a[k]);
+        }
+      for (let ring of [rings[0], rings.at(-1)])
+        for (let i = 1; i < 5; i++)
+          pts.push(...ring[0], ...ring[i], ...ring[i + 1]);
+      let geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
+      geo.computeVertexNormals();
+      mesh(outside, geo, m);
+    }
+    const waist = H * 0.625,
+      back = L * (short ? 0.9 : 0.72),
+      rear = back - (short ? 0.26 : 0.63);
+    loft(
+      [
+        [-L, (0.71 * H) / 1.5, W * 0.88, 0.27, W * 0.88],
+        [-L + 0.23, waist - 0.1, W, 0.19, W * 0.98],
+        [-L * 0.55, waist, W, 0.18, W],
+        [L * 0.62, waist + 0.03, W, 0.18, W],
+        [L - 0.16, waist, W * 0.99, 0.21, W * 0.96],
+        [L, waist - 0.065, W * 0.91, 0.27, W * 0.9],
+      ],
+      paint,
+    );
+    loft(
+      [
+        [-L * 0.54, waist + 0.05, W * 0.92, waist - 0.025, W * 0.93],
+        [-L * 0.19, H - 0.04, W * 0.77, waist - 0.025, W * 0.95],
+        [rear, H - 0.04, W * 0.78, waist, W * 0.95],
+        [back, waist + 0.09, W * 0.91, waist - 0.01, W * 0.93],
+      ],
+      glass,
     );
     block(
       outside,
-      chrome,
-      side * 0.57,
-      0.25,
-      L + 0.026,
-      0.16,
-      0.07,
-      0.1,
-      0.024,
+      paint,
+      0,
+      H - 0.05,
+      (rear - L * 0.19) / 2,
+      W * 1.6,
+      0.105,
+      rear + L * 0.19 + 0.11,
+      0.052,
     );
-    for (let front of [-1, 1]) {
-      let steer = new T.Group(),
-        spin = new T.Group();
-      steer.position.set(
-        side * (W - 0.073),
-        suv ? 0.38 : 0.333,
-        front * spec.base * 0.5,
+    block(outside, trim, 0, 0.37, -L, 1.39, 0.25, 0.052, 0.025);
+    block(outside, rubber, 0, 0.29, L, 1.48, 0.16, 0.054, 0.026);
+    block(outside, chrome, 0, waist - 0.24, L, 0.94, 0.028, 0.045);
+    if (sport)
+      block(
+        outside,
+        trim,
+        0,
+        waist + 0.01,
+        L - 0.1,
+        W * 1.86,
+        0.07,
+        0.19,
+        0.024,
       );
-      outside.add(steer);
-      steer.add(spin);
-      wheels.push({ steer, spin, front: front < 0 });
-      const radius = suv ? 0.375 : 0.33;
-      for (let [r, depth, m] of [
-        [radius, 0.235, rubber],
-        [radius * 0.72, 0.244, chrome],
-        [radius * 0.63, 0.25, trim],
-        [radius * 0.21, 0.27, chrome],
-      ]) {
-        mesh(spin, new T.CylinderGeometry(r, r, depth, 24), m).rotation.z =
-          Math.PI / 2;
+
+    for (let side of [-1, 1]) {
+      block(outside, trim, side * W, 0.245, 0, 0.07, 0.1, spec.base - 0.56);
+      block(
+        outside,
+        paint,
+        side * (W + 0.062),
+        waist + 0.05,
+        -0.76,
+        0.22,
+        0.13,
+        0.27,
+        0.06,
+      );
+      block(
+        outside,
+        chrome,
+        side * W * 0.958,
+        waist,
+        0,
+        0.034,
+        0.035,
+        L * 1.15,
+      );
+      block(
+        outside,
+        paint,
+        side * W * 0.873,
+        (waist + H) / 2,
+        0.22,
+        0.09,
+        H - waist - 0.04,
+        0.12,
+      ).rotation.z = side * 0.29;
+      for (let z of [0, 0.92])
+        if (z === 0 || spec.type !== "coupe")
+          block(outside, chrome, side * W, waist - 0.1, z, 0.048, 0.037, 0.18);
+      block(
+        outside,
+        tail,
+        side * W * 0.68,
+        waist - 0.164,
+        L,
+        0.47,
+        0.145,
+        0.086,
+        0.034,
+      );
+      block(
+        outside,
+        led,
+        side * W * 0.68,
+        waist - 0.125,
+        L + 0.046,
+        0.4,
+        0.023,
+        0.011,
+      );
+      block(
+        outside,
+        beam,
+        side * W * 0.68,
+        H * 0.43,
+        -L,
+        0.44,
+        0.127,
+        0.072,
+        0.03,
+      );
+      block(
+        outside,
+        chrome,
+        side * 0.57,
+        0.25,
+        L + 0.026,
+        0.16,
+        0.07,
+        0.1,
+        0.024,
+      );
+      for (let front of [-1, 1]) {
+        let steer = new T.Group(),
+          spin = new T.Group();
+        steer.position.set(
+          side * (W - 0.073),
+          suv ? 0.38 : 0.333,
+          front * spec.base * 0.5,
+        );
+        outside.add(steer);
+        steer.add(spin);
+        wheels.push({ steer, spin, front: front < 0 });
+        const radius = suv ? 0.375 : 0.33;
+        for (let [r, depth, m] of [
+          [radius, 0.235, rubber],
+          [radius * 0.72, 0.244, chrome],
+          [radius * 0.63, 0.25, trim],
+          [radius * 0.21, 0.27, chrome],
+        ]) {
+          mesh(spin, new T.CylinderGeometry(r, r, depth, 24), m).rotation.z =
+            Math.PI / 2;
+        }
+        for (let i = 0; i < 5; i++)
+          block(
+            spin,
+            chrome,
+            side * 0.131,
+            0,
+            0,
+            0.018,
+            radius * 1.3,
+            0.027,
+          ).rotation.x = (i * Math.PI) / 5;
       }
-      for (let i = 0; i < 5; i++)
-        block(
-          spin,
-          chrome,
-          side * 0.131,
-          0,
-          0,
-          0.018,
-          radius * 1.3,
-          0.027,
-        ).rotation.x = (i * Math.PI) / 5;
     }
-  }
-  function textPanel(g, str, bg, fg, x, y, z, width, height) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 108;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 512, 108);
-    ctx.fillStyle = "#1657b7";
-    ctx.fillRect(0, 0, 35, 108);
-    ctx.fillStyle = "white";
-    ctx.font = "bold 21px Arial";
-    ctx.fillText("TR", 3, 90);
-    ctx.fillStyle = fg;
-    ctx.textAlign = "center";
-    ctx.font = "bold 88px Arial";
-    ctx.fillText(str, 273, 86, 448);
-    const tex = new T.CanvasTexture(canvas);
-    tex.colorSpace = T.SRGBColorSpace;
-    mesh(
-      g,
-      new T.PlaneGeometry(width, height),
-      new T.MeshBasicMaterial({ map: tex }),
-      x,
-      y,
-      z,
+    function textPanel(g, str, bg, fg, x, y, z, width, height) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = 108;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 108);
+      ctx.fillStyle = "#1657b7";
+      ctx.fillRect(0, 0, 35, 108);
+      ctx.fillStyle = "white";
+      ctx.font = "bold 21px Arial";
+      ctx.fillText("TR", 3, 90);
+      ctx.fillStyle = fg;
+      ctx.textAlign = "center";
+      ctx.font = "bold 88px Arial";
+      ctx.fillText(str, 273, 86, 448);
+      const tex = new T.CanvasTexture(canvas);
+      tex.colorSpace = T.SRGBColorSpace;
+      mesh(
+        g,
+        new T.PlaneGeometry(width, height),
+        new T.MeshBasicMaterial({ map: tex }),
+        x,
+        y,
+        z,
+      );
+    }
+    textPanel(
+      outside,
+      "34 MR " + String(index + 1).padStart(3, "0"),
+      "#f6f7f6",
+      "#14202c",
+      0,
+      waist - 0.36,
+      L + 0.042,
+      0.63,
+      0.14,
     );
+    block(outside, tail, 0, waist + 0.108, back, 0.48, 0.04, 0.057);
   }
-  textPanel(
-    outside,
-    "34 MR " + String(index + 1).padStart(3, "0"),
-    "#f6f7f6",
-    "#14202c",
-    0,
-    waist - 0.36,
-    L + 0.042,
-    0.63,
-    0.14,
-  );
-  block(outside, tail, 0, waist + 0.108, back, 0.48, 0.04, 0.057);
   const shadow = mesh(
     root,
     new T.PlaneGeometry(W * 2.04, L * 1.99),
@@ -271,6 +308,19 @@ export function vehicle(spec, index) {
     0.047,
     0,
   );
+  if (spec.body === "egea") {
+    const mask = document.createElement("canvas");
+    mask.width = mask.height = 128;
+    const brush = mask.getContext("2d");
+    brush.filter = "blur(6px)";
+    brush.fillStyle = "#fff";
+    brush.beginPath();
+    brush.roundRect(13, 11, 102, 106, 15);
+    brush.fill();
+    shadow.material.map = new T.CanvasTexture(mask);
+    shadow.material.opacity = 0.64;
+    shadow.scale.set(1.28, 1.16, 1);
+  }
   shadow.rotation.x = -Math.PI / 2;
   const eye = H - 0.245;
   block(interior, leather, 0, eye - 0.43, -0.71, 2 * W, 0.35, 0.61, 0.08);
@@ -382,7 +432,7 @@ export function vehicle(spec, index) {
         outside.visible = false;
       },
       undefined,
-      () => console.warn("Model yüklenemedi, standart gövde aktif."),
+      () => console.warn("Model yÃ¼klenemedi, standart gÃ¶vde aktif."),
     );
   return {
     root,
