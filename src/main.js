@@ -1,3 +1,4 @@
+import { garage } from "./vehicles/index.js";
 import { navigatorFor } from "./map/routes.js";
 import { followCamera } from "./camera.js";
 import { lighting } from "./map/light.js";
@@ -73,7 +74,8 @@ async function start() {
     arrival = "";
     menu.close();
   };
-  let player = {},
+  let vehicles,
+    player = {},
     target;
   function go(l) {
     nav.stop();
@@ -87,6 +89,7 @@ async function start() {
     if (l === m.landmarks[5])
       player.yaw = Math.atan2(l.p[0] - player.x, player.z - l.p[1]);
     Object.assign(player, w.surface(player.x, player.z, player.h));
+    vehicles?.travel();
     menu.close();
   }
   m.landmarks.forEach((l, i) => {
@@ -94,6 +97,10 @@ async function start() {
     b.textContent = i + 1 + "　" + l.name;
     b.onclick = () => {
       if (!routing) return go(l);
+      if (vehicles.active) {
+        note.textContent = "Yaya GPS için önce araçtan in";
+        return;
+      }
       if (!nav.start([player.x, player.z], l)) {
         mode(true);
         note.textContent = "Bir yola yaklaşıp tekrar dene.";
@@ -117,8 +124,9 @@ async function start() {
   }
   $("#atlas").onclick = $("#map").onclick = $("#close").onclick = toggle;
   const input = controls(player, toggle);
-  const follow = followCamera(scene, camera, menu, w);
-  document.querySelector("header i").textContent = "04";
+  vehicles = garage(scene, camera, w, player, menu);
+  const follow = followCamera(scene, camera, menu, w, vehicles);
+  document.querySelector("header i").textContent = "05";
   let time = performance.now(),
     hud = 0;
   function frame(now) {
@@ -126,9 +134,12 @@ async function start() {
     time = now;
     let [right, forward, run] = input(),
       a = player.yaw;
-    let step = menu.open
-      ? 0
-      : (dt * (run ? 9 : 3.6)) / Math.max(1, Math.hypot(right, forward));
+    vehicles.update(dt, right, forward);
+    a = player.yaw;
+    let step =
+      menu.open || vehicles.active
+        ? 0
+        : (dt * (run ? 9 : 3.6)) / Math.max(1, Math.hypot(right, forward));
     let dx = step * (Math.cos(a) * right + Math.sin(a) * forward),
       dz = step * (Math.sin(a) * right - Math.cos(a) * forward);
     const beforeX = player.x,
@@ -139,7 +150,7 @@ async function start() {
     ]) {
       let x = player.x + u,
         z = player.z + v;
-      if ((u || v) && w.allowed(x, z)) {
+      if ((u || v) && vehicles.canWalk(x, z) && w.allowed(x, z)) {
         let s = w.surface(x, z, player.h);
         if (Math.abs(s.h - player.h) < 0.8)
           Object.assign(player, { x, z, ...s });
@@ -150,6 +161,7 @@ async function start() {
     follow(player, dt, x - beforeX, z - beforeZ, run);
     if (now >= hud) {
       hud = now + 100;
+      if (vehicles.active && nav.active) nav.stop();
       const route = nav.update([x, z]);
       draw(player, route?.points);
       $("#street").textContent = player.street || target.name;

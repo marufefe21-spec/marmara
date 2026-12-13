@@ -53,7 +53,7 @@ function avatar() {
   return { body, limbs };
 }
 
-export function followCamera(scene, camera, menu, worldMap) {
+export function followCamera(scene, camera, menu, worldMap, vehicles) {
   const { body, limbs } = avatar();
   const shadow = new T.Mesh(
     new T.CircleGeometry(0.32, 18),
@@ -104,6 +104,17 @@ export function followCamera(scene, camera, menu, worldMap) {
     pivot = new T.Vector3();
 
   return (p, dt, dx, dz, run) => {
+    if (vehicles.active) {
+      body.visible = shadow.visible = false;
+      vehicles.view(third);
+      const name = third ? "Dış kamera" : "Kokpit";
+      if (button.textContent !== name) {
+        button.textContent = name;
+        button.setAttribute("aria-label", name + " · Kamera değiştir (C)");
+      }
+      return;
+    }
+    if (!button.textContent.startsWith("Kamera")) label();
     let { x, z, h, yaw, pitch } = p;
     if (!third) {
       body.visible = shadow.visible = false;
