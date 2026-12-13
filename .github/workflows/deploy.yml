@@ -1,0 +1,19 @@
+name: Marmara source import
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test ! -e package.json
+          echo 'e3016f0b354c1a7a1c982f982cb9146f9427277b860a2bc3455c73fcbcc0eedd  source.zip' | sha256sum --check
+          unzip -n source.zip
+          git rm source.zip
+          git add src scripts server public .gitignore .env.example index.html vite.config.js README.md package*.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Marmara 3D harita ve veri araçları'
+          git push origin HEAD:main
