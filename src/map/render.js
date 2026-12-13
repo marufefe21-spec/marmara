@@ -1,9 +1,8 @@
-﻿import * as T from "three";
+import { surface } from "./light.js";
+import { architecture } from "./architecture.js";
+import * as T from "three";
 import { edges, segment, box } from "./geo.js";
-const mat = new T.MeshLambertMaterial({
-  side: T.DoubleSide,
-  vertexColors: true,
-});
+const mat = surface();
 const colors = new Map();
 function batch() {
   const pos = [],
@@ -24,16 +23,23 @@ function batch() {
     g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
     g.setAttribute("color", new T.Float32BufferAttribute(col, 3));
     g.computeVertexNormals();
-    return new T.Mesh(g, mat);
+    let mesh = new T.Mesh(g, mat);
+    mesh.receiveShadow = mesh.castShadow = true;
+    return mesh;
   }
   return { quad, tri, mesh };
 }
 const up = ([x, y, z], n) => [x, y + n, z];
-function building(g, b, w, near, group) {
+function building(g, b, w, near, group, facades) {
   const rings = [b.path, ...b.holes].map((p) =>
     p.slice(0, -1).map(([x, z]) => new T.Vector2(x, z)),
   );
-  const top = Math.max(...b.path.map((p) => w.base(...p))) + b.h;
+  const heights = b.path.map((p) => w.base(...p));
+  const top =
+    Math.max(
+      Math.max(...heights) - b.h * 0.42,
+      heights.reduce((a, b) => a + b, 0) / heights.length,
+    ) + b.h;
   const points = rings.flat().map((p) => [p.x, top, p.y]);
   for (let [a, c, d] of T.ShapeUtils.triangulateShape(rings[0], rings.slice(1)))
     g.tri(
@@ -57,29 +63,7 @@ function building(g, b, w, near, group) {
         longest = len;
         front = [(x + u) / 2, (z + v) / 2, Math.atan2(-dz, dx)];
       }
-      let a = [x, top, z],
-        c = [u, top, v];
-      g.quad(a, c, [u, w.base(u, v) - 2, v], [x, w.base(x, z) - 2, z], b.color);
-      if (!near) return;
-      let count = Math.floor(len / 3.5);
-      for (let i = 0; i < count; i++)
-        for (let j = 0; j < Math.min(b.levels, 45); j++) {
-          let y = top - ((j + 0.25) * b.h) / b.levels;
-          for (let s of [-0.035, 0.035]) {
-            let point = (k, h) => [
-              x + (dx * (i + k)) / count + (dz * s) / len,
-              y + h,
-              z + (dz * (i + k)) / count - (dx * s) / len,
-            ];
-            g.quad(
-              point(0.22, 0),
-              point(0.78, 0),
-              point(0.78, -1.45),
-              point(0.22, -1.45),
-              j % 3 ? "#466171" : "#547382",
-            );
-          }
-        }
+      facades.wall(g, b, w, x, z, u, v, top, near);
     });
   if (!near || !front) return;
   fronts.sort((a, b) => b[3] - a[3]);
@@ -120,11 +104,11 @@ function building(g, b, w, near, group) {
     );
     let out = 0;
     for (let p of [1, -1]) {
-      let a = x + Math.sin(rot) * p * 0.25,
-        d = z + Math.cos(rot) * p * 0.25;
+      let a = x + Math.sin(rot) * p * 0.79,
+        d = z + Math.cos(rot) * p * 0.79;
       if (!w.allowed(a, d)) continue;
       sign.rotation.y = rot + (p < 0 ? Math.PI : 0);
-      sign.position.set(a, w.base(x, z) + 3 + row * 1.15, d);
+      sign.position.set(a, top - b.h + b.h / b.levels - 0.29 + row * 1.15, d);
       group.add(sign);
       out++;
       break;
@@ -136,48 +120,102 @@ function building(g, b, w, near, group) {
     }
   });
 }
-function tree(g, a) {
-  let [x, y, z] = a;
-  let h = 3.6 + Math.abs(Math.sin(x + z)) * 1.9;
-  for (let i = 0; i < 7; i++) {
-    let point = (k, r, d) => [
-      x + r * Math.sin((k * 2 * Math.PI) / 7),
-      y + d,
-      z + r * Math.cos((k * 2 * Math.PI) / 7),
+
+const crown = new T.IcosahedronGeometry(1, 0).attributes.position;
+function rod(g, a, b, r, color) {
+  for (let j = 0; j < 6; j++) {
+    let pt = (p, i) => [
+      p[0] + r * Math.cos((i * Math.PI) / 3),
+      p[1],
+      p[2] + r * Math.sin((i * Math.PI) / 3),
     ];
-    g.quad(
-      point(i, 0.13, 0),
-      point(i + 1, 0.13, 0),
-      point(i + 1, 0.1, 2.9),
-      point(i, 0.1, 2.9),
-      "#775543",
-    );
-    let color = x % 3 < 1 ? "#46784a" : "#689151";
-    g.tri(
-      point(i, 1.35, h * 0.66),
-      point(i + 1, 1.35, h * 0.66),
-      point(0, 0, h),
-      color,
-    );
-    g.tri(
-      point(i + 1, 1.35, h * 0.66),
-      point(i, 1.35, h * 0.66),
-      point(0, 0, 1.9),
-      color,
-    );
+    g.quad(pt(a, j), pt(a, j + 1), pt(b, j + 1), pt(b, j), color);
   }
 }
-function road(g, w, { p, q, r }, near) {
+function lamp(g, p, x, z) {
+  let a = up(p, 5.5),
+    b = [a[0] + x * 1.35, a[1] + 0.18, a[2] + z * 1.35];
+  rod(g, up(p, -0.2), a, 0.072, "#314351");
+  rod(g, p, up(p, 0.6), 0.14, "#22303a");
+  rod(g, a, b, 0.085, "#293944");
+  rod(g, b, up(b, 0.18), 0.29, "#30414d");
+  rod(g, b, up(b, -0.07), 0.22, "#ffebac");
+}
+function tree(g, [x, y, z]) {
+  const h = 4.2 + Math.abs(Math.sin(x + z)) * 2.4;
+  rod(g, [x, y - 0.4, z], [x, y + h * 0.72, z], 0.145, "#6b4a34");
+  for (let j = 0; j < 5; j++) {
+    const angle = j * 1.57 + x,
+      r = j === 4 ? 1.34 : 1.05,
+      center = [
+        x + (j === 4 ? 0 : Math.cos(angle)),
+        y + h * (j === 4 ? 0.91 : 0.7) + Math.sin(angle) * 0.37,
+        z + (j === 4 ? 0 : Math.sin(angle)),
+      ];
+    let color = ["#527636", "#76933b", "#467340", "#618735", "#82a649"][j];
+    function v(i) {
+      let a = crown.getX(i),
+        b = crown.getY(i),
+        c = crown.getZ(i),
+        d = r * (1 + 0.17 * Math.sin(24 * a + 39 * b + 51 * c + x));
+      return [center[0] + d * a, center[1] + d * b * 1.13, center[2] + d * c];
+    }
+    for (let i = 0; i < crown.count; i += 3)
+      g.tri(v(i), v(i + 1), v(i + 2), color);
+  }
+}
+function clear(w, [x, y, z]) {
+  return (
+    w.allowed(x, z) &&
+    !w.tree
+      .search(box(x, z, 20))
+      .some((e) => e.r && segment([x, z], e.p, e.q)[0] < e.r.width / 2 + 0.48)
+  );
+}
+function umbrella(g, p, shade) {
+  rod(g, p, up(p, 2.35), 0.045, "#efe2ca");
+  for (let j = 0; j < 12; j++) {
+    const v = (k) => [
+      p[0] + Math.cos((k * Math.PI) / 6) * 1.42,
+      p[1] + 2,
+      p[2] + Math.sin((k * Math.PI) / 6) * 1.42,
+    ];
+    const col = j % 2 ? "#ffefcc" : shade;
+    g.tri(v(j), v(j + 1), up(p, 2.55), col);
+    g.quad(v(j), v(j + 1), up(v(j + 1), -0.15), up(v(j), -0.15), col);
+  }
+}
+function road(g, w, { p, q, r }, near, props) {
   let dx = q[0] - p[0],
     dz = q[1] - p[1],
     l = Math.hypot(dx, dz);
   if (!l) return;
   function point(a, k, h = 0) {
-    let x = a[0] - (k * dz) / l,
-      z = a[1] + (k * dx) / l;
+    let x = a[0] + k * (a[3] ?? -dz / l),
+      z = a[1] + k * (a[4] ?? dx / l);
     return [x, w.base(x, z) + a[2] + 0.14 + h, z];
   }
   let half = r.width / 2;
+  const cross =
+    near && r.width >= 5
+      ? w.tree
+          .search(box(p[0], p[1], 22))
+          .filter(
+            (e) =>
+              e.r &&
+              e.r !== r &&
+              e.r.layer === r.layer &&
+              e.r.width >= 3 &&
+              Math.abs((e.q[1] - e.p[1]) * dx - (e.q[0] - e.p[0]) * dz) >
+                0.28 * l * Math.hypot(e.q[0] - e.p[0], e.q[1] - e.p[1]),
+          )
+      : [];
+  function junction(k) {
+    let a = point(p, k),
+      b = point(q, k),
+      mid = [(a[0] + b[0]) / 2, (a[2] + b[2]) / 2];
+    return cross.some((e) => segment(mid, e.p, e.q)[0] < e.r.width / 2 + 1);
+  }
   function band(a, b, h, color) {
     g.quad(
       point(p, a, h),
@@ -191,7 +229,15 @@ function road(g, w, { p, q, r }, near) {
     -half,
     half,
     0,
-    r.major ? "#414852" : r.width <= 2 ? "#c1b6a2" : "#626771",
+    r.kind === "cycleway"
+      ? "#429897"
+      : r.kind === "pedestrian"
+        ? "#b8a796"
+        : r.major
+          ? "#454952"
+          : r.width <= 2
+            ? "#c7b69f"
+            : "#555960",
   );
   if (near && r.width >= 5) {
     if (
@@ -209,17 +255,41 @@ function road(g, w, { p, q, r }, near) {
     ) {
       for (let side of [-1, 1]) {
         let k = half * side;
-        band(k, k + side * 1.45, -0.045, "#c3bcb0");
-        band(k, k + side * 0.13, 0.01, "#e2ded4");
-        if (Math.floor((p[0] + p[1] * 0.53) / 6) % 5 === 0) {
+        if (junction(k)) continue;
+        band(k, k + side * 1.75, 0.035, "#c3bcb0");
+        band(k, k + side * 0.16, 0.06, "#e2ded4");
+        const seed = Math.abs(Math.sin(p[0] * 43.7 + p[1] * 2.91 + side));
+        if (seed < 0.26) {
           let a = point(p, k + side * 2.35, -0.18);
-          if (w.allowed(a[0], a[2])) tree(g, a);
+          if (clear(w, a)) tree(props, a);
+        } else if (seed > 0.966 && clear(w, point(p, k + side * 1.22))) {
+          lamp(
+            props,
+            point(p, k + side * 1.22),
+            (dz / l) * side,
+            (-dx / l) * side,
+          );
         }
       }
     }
 
-    for (let k of [-half + 0.2, half - 0.3]) band(k, k + 0.1, 0.03, "#f4efdc");
-    if (r.major && Math.floor((p[0] + p[1]) / 7) % 2 === 0)
+    if (r.kind === "pedestrian" && !junction(0)) {
+      for (let j = 0; j < l; j += 1.25) {
+        let mid = (t) => p.map((v, i) => v + ((q[i] - v) * t) / l);
+        g.quad(
+          point(mid(j), -half, 0.014),
+          point(mid(j), half, 0.014),
+          point(mid(j + 0.025), half, 0.014),
+          point(mid(j + 0.025), -half, 0.014),
+          "#91877b",
+        );
+      }
+      for (let k of [-half + 0.4, half - 0.56])
+        band(k, k + 0.16, 0.028, "#756c63");
+    } else
+      for (let k of [-half + 0.2, half - 0.3])
+        if (!junction(k)) band(k, k + 0.1, 0.03, "#f4efdc");
+    if (r.major && !junction(0) && Math.floor((p[0] + p[1]) / 7) % 2 === 0)
       band(-0.07, 0.07, 0.04, "#fff5cc");
   }
   if (r.tunnel || r.layer < 0 || r.bridge) {
@@ -234,8 +304,41 @@ function road(g, w, { p, q, r }, near) {
   }
 }
 export function streaming(scene, w, m) {
+  const beach = Array.from(
+    { length: 21 },
+    (_, i) =>
+      "#" +
+      new T.Color("#e1c48f")
+        .lerp(new T.Color("#9aad6b"), i / 20)
+        .getHexString(),
+  );
   const chunks = new Map(),
     size = 150;
+  // Share a miter at each bend so the two halves of a road meet.
+  const joins = new Map();
+  for (let { p, q, r } of w.tree.all()) {
+    if (!r) continue;
+    let dx = q[0] - p[0],
+      dz = q[1] - p[1],
+      len = Math.hypot(dx, dz);
+    if (!len) continue;
+    for (const a of [p, q]) {
+      let key = r.id + ":" + a[0].toFixed(3) + ":" + a[1].toFixed(3),
+        prev = joins.get(key);
+      a[3] = -dz / len;
+      a[4] = dx / len;
+      if (!prev) {
+        joins.set(key, a);
+        continue;
+      }
+      let scale = 1 + prev[3] * a[3] + prev[4] * a[4];
+      if (scale > 0.6) {
+        prev[3] = a[3] = (prev[3] + a[3]) / scale;
+        prev[4] = a[4] = (prev[4] + a[4]) / scale;
+      }
+      joins.delete(key);
+    }
+  }
   let fixed = batch();
   edges(m.border, (a, b) => {
     let n = Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / 4);
@@ -284,19 +387,15 @@ export function streaming(scene, w, m) {
     scene.add(label);
   }
 
-  let water = new T.Mesh(
-    new T.PlaneGeometry(25000, 25000),
-    new T.MeshBasicMaterial({ color: "#308ba6" }),
-  );
-  water.rotation.x = -Math.PI / 2;
-  scene.add(water);
   function make(i, j, near) {
-    const group = new T.Group(),
+    const props = batch(),
+      facades = architecture(),
+      group = new T.Group(),
       g = batch(),
       x = i * size,
       z = j * size,
-      step = near ? 5 : 10;
-    const vertex = (u, v) => [u, w.sea(u, v) ? -1 : w.ground(u, v), v];
+      step = near ? 3 : 6;
+    const vertex = (u, v) => [u, w.sea(u, v) ? -1 : w.ground(u, v) - 0.1, v];
     let rows = [];
     for (let u = x; u <= x + size; u += step) {
       let row = [];
@@ -310,7 +409,7 @@ export function streaming(scene, w, m) {
           rows[a - 1][b],
           rows[a][b],
           rows[a][b - 1],
-          rows[a][b][1] < 2 ? "#dbc699" : "#a5ad83",
+          beach[Math.max(0, Math.min(20, Math.floor((rows[a][b][1] - 1) * 5)))],
         );
       }
     for (let e of w.tree.search({
@@ -320,18 +419,43 @@ export function streaming(scene, w, m) {
       maxY: z + size,
     })) {
       if (e.minX >= x + size || e.minY >= z + size) continue;
-      if (e.b) building(g, e.b, w, near, group);
-      if (e.r) road(g, w, e, near);
-      if (e.park) {
+      if (e.b) building(props, e.b, w, near, group, facades);
+      if (e.r) road(g, w, e, near, props);
+      if (
+        e.park &&
+        e.park.every((p) => Math.abs(w.base(...p) - w.base(...e.park[0])) < 1.2)
+      ) {
         let pts = e.park.slice(0, -1).map((p) => new T.Vector2(...p));
         for (let t of T.ShapeUtils.triangulateShape(pts, []))
           g.tri(
-            ...t.map((k) => up(vertex(pts[k].x, pts[k].y), 0.05)),
+            ...t.map((k) => up(vertex(pts[k].x, pts[k].y), 0.025)),
             "#77a069",
           );
       }
     }
-    group.add(g.mesh());
+
+    if (near) {
+      for (let u = x + 5; u < x + size; u += 10)
+        for (let v = z + 5; v < z + size; v += 10) {
+          let h = w.base(u, v);
+          if (h > 1.65 || !clear(w, [u, h, v])) continue;
+          if (
+            Math.hypot(u + 3429, v + 1841) < 205 ||
+            Math.hypot(u + 2825, v - 2532) < 160
+          ) {
+            if (Math.sin(u * 7 + v) > 0.15)
+              umbrella(
+                props,
+                [u, h - 0.16, v],
+                Math.sin(u) > 0 ? "#ea573c" : "#007e98",
+              );
+          }
+        }
+    }
+    facades.finish(group);
+    let groundMesh = g.mesh();
+    groundMesh.castShadow = false;
+    group.add(groundMesh, props.mesh());
     scene.add(group);
     return group;
   }
@@ -346,20 +470,25 @@ export function streaming(scene, w, m) {
           let near = d <= 1;
           needed.set([i, j, near].join(), [i, j, near]);
         }
-    let quota = 2;
+    let quota = 3,
+      dirty = false;
     for (let [k, args] of needed)
-      if (!chunks.has(k) && quota-- > 0) chunks.set(k, make(...args));
+      if (!chunks.has(k) && quota-- > 0) {
+        chunks.set(k, make(...args));
+        if (args[2]) dirty = true;
+      }
     for (let [k, o] of chunks)
       if (!needed.has(k)) {
         scene.remove(o);
         o.traverse((v) => {
           v.geometry?.dispose();
-          if (v.material?.map) {
+          if (!v.userData.shared && v.material?.map) {
             v.material.map.dispose();
             v.material.dispose();
           }
         });
         chunks.delete(k);
       }
+    return dirty;
   };
 }
