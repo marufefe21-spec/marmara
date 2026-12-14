@@ -20,10 +20,10 @@ const sections = [
   [0.702, 0.897, 1.016, 0.783, 0.607, 1.405],
   [1.04, 0.913, 1.046, 0.778, 0.62, 1.321],
   [1.366, 0.915, 1.058, 0.763, 0.635, 1.211],
-  [1.65, 0.91, 1.036, 0.746, 0.651, 1.109],
-  [1.932, 0.895, 0.993, 0.731, 0.662, 1.035],
-  [2.163, 0.879, 0.971, 0.735, 0.681, 1.009],
-  [2.345, 0.856, 0.958, 0.747, 0.689, 1.047],
+  [1.65, 0.914, 1.033, 0.758, 0.644, 1.124],
+  [1.932, 0.903, 0.982, 0.741, 0.635, 1.063],
+  [2.146, 0.881, 0.943, 0.713, 0.624, 1.046],
+  [2.345, 0.81, 0.918, 0.674, 0.59, 1.007],
 ];
 const lerp = T.MathUtils.lerp;
 function section(z) {
@@ -89,6 +89,11 @@ export function buildCLA({
       side: T.DoubleSide,
     }),
     seam = new T.MeshBasicMaterial({ color: 0x111822, side: T.DoubleSide });
+  const graphite = new T.MeshPhongMaterial({
+    color: 0x2c303a,
+    shininess: 56,
+    specular: 0x6a7582,
+  });
   const red = new T.MeshBasicMaterial({ color: 0xa00924, side: T.DoubleSide });
   const hinge = new T.Group(),
     door = new T.Group();
@@ -138,6 +143,19 @@ export function buildCLA({
   }
   // Rounded plan view, with a recessed lower bumper and a short upturned lip.
   function wrap(x, y, z) {
+    if (z > 1.72) {
+      // Roll the deck over the shoulders. Tuck the diffuser under the bumper.
+      const f = (z - 1.72) / (half - 1.72);
+      const edge = Math.abs(x) / 0.82;
+      const low = 1 - T.MathUtils.smoothstep(y, 0.16, 0.53);
+      const deck = T.MathUtils.smoothstep(y, 0.63, 1.035);
+      const round = 0.16 * edge ** 2 + 0.107 * edge ** 6;
+      const inset =
+        0.089 * low +
+        0.092 * deck +
+        0.016 * Math.exp(-(((y - 0.59) / 0.071) ** 2));
+      return [x, y, z - f * f * (round + inset)];
+    }
     const u = Math.max(0, (Math.abs(z) - 1.68) / (half - 1.68));
     return [
       x,
@@ -148,11 +166,18 @@ export function buildCLA({
           u *
           (0.127 * x * x +
             0.447 * Math.abs(x) ** 5 +
-            0.056 * Math.max(0, 0.54 - y)),
+            0.056 * Math.max(0, 0.54 - y) +
+            0.069 * T.MathUtils.smoothstep(y, 0.584, 0.793) +
+            0.035 * Math.exp(-(((y - 0.36) / 0.065) ** 2))),
     ];
   }
+
   function base(z) {
-    return 0.128 + 0.077 * Math.max(0, Math.abs(z) - 1.56);
+    return (
+      0.023 * T.MathUtils.smoothstep(z, 1.72, half) +
+      0.128 +
+      0.077 * Math.max(0, Math.abs(z) - 1.56)
+    );
   }
   function side(s, z, t, cut = false) {
     const [, w, h] = section(z),
@@ -170,9 +195,10 @@ export function buildCLA({
         0.009 * Math.exp(-(((y0 - 0.196 - 0.055 * z) / 0.056) ** 2)));
     const x =
       w -
-      0.128 * (y0 - 0.713) ** 2 -
+      (0.128 + 0.135 * T.MathUtils.smoothstep(z, 1.68, half)) *
+        (y0 - (0.713 - 0.17 * T.MathUtils.smoothstep(z, 1.68, half))) ** 2 -
       sculpt -
-      0.032 * y0 ** 14 -
+      (0.032 - 0.017 * T.MathUtils.smoothstep(z, 1.72, half)) * y0 ** 14 -
       0.01 * (1 - swell) * Math.exp(-(((y0 - 0.816) / 0.081) ** 2));
     return wrap(s * x, y, z);
   }
@@ -185,7 +211,8 @@ export function buildCLA({
       b = belt(s, z);
     return a.map(
       (v, i) =>
-        lerp(v, b[i], t) + (i === 1 ? 0.012 * Math.sin(Math.PI * t) : 0),
+        lerp(v, b[i], t) +
+        (i === 1 ? (z > 1.7 ? 0.004 : 0.012) * Math.sin(Math.PI * t) : 0),
     );
   }
   function top(z, u) {
@@ -195,7 +222,9 @@ export function buildCLA({
     return wrap(
       x,
       y -
-        (0.019 + rise * 0.064 + 0.04 * Math.max(0, (z - 2.15) / 0.195)) * u * u,
+        (0.019 + rise * 0.064 + 0.032 * T.MathUtils.smoothstep(z, 1.83, half)) *
+          u *
+          u,
       z,
     );
   }
@@ -364,29 +393,30 @@ export function buildCLA({
     block(front, beam, s * 1.014, 1.005, -0.745, 0.115, 0.008, 0.011, 0.004);
     for (const dir of [-1, 1]) {
       const lens = (u, v) => {
-        const z = dir * lerp(dir < 0 ? 1.972 : 1.892, half, u);
+        const z = dir * lerp(dir < 0 ? 1.926 : 1.982, half, u);
         const p = fn(
           z,
-          (dir < 0 ? 0.981 : 0.949) -
-            u * ((dir < 0 ? 0.208 : 0.24) - 0.164 * v),
+          dir < 0
+            ? 0.942 - u * (0.163 - 0.135 * v)
+            : 0.883 - u * (0.137 - 0.138 * v),
         );
-        p[0] += s * 0.006;
+        p[0] += s * 0.0025;
         return p;
       };
       patch(outside, dir < 0 ? glass : red, 26, 8, lens);
       stroke(outside, dir < 0 ? beam : tail, (u) => lens(u, 0.74), 0.008);
     }
-    for (const x of [0.389, 0.754])
+    for (const x of [0.416])
       stroke(
         outside,
         skin,
-        (u) => top(lerp(-2.25, -1.01, u), s * (x + 0.113 * u)),
-        0.009,
+        (u) => top(lerp(-2.19, -0.994, u), s * (x + 0.14 * u)),
+        0.005,
       );
     stroke(
       outside,
       seam,
-      (u) => top(lerp(-2.296, -1.006, u), s * (0.78 + 0.117 * u)),
+      (u) => top(lerp(-2.296, -1.006, u), s * (0.81 + 0.103 * u)),
       0.004,
     );
   }
@@ -408,9 +438,16 @@ export function buildCLA({
       for (const s of [-1, 1])
         stroke(outside, skin, (u) => top(lerp(a, b, u), s), 0.024);
   }
-  stroke(outside, skin, (u) => top(2.332, 1.96 * u - 0.98), 0.016);
-  block(outside, tail, 0, 1.082, 1.794, 0.374, 0.022, 0.037, 0.01);
-  block(outside, black, 0, 0.161, 0, 1.461, 0.067, 4.241, 0.03);
+  stroke(outside, skin, (u) => top(2.318, 1.99 * u - 0.995), 0.009);
+  block(outside, tail, 0, 1.097, 1.794, 0.374, 0.022, 0.037, 0.01);
+  block(outside, black, 0, 0.172, 0, 1.376, 0.067, 3.34, 0.03);
+  // Close each overhang along the curved lower edge instead of projecting a box below it.
+  for (const end of [-1, 1]) {
+    patch(outside, black, 32, 16, (u, v) => {
+      const z = end * lerp(ax + arch, half, v);
+      return wrap((u * 2 - 1) * side(1, z, 0)[0], base(z), z);
+    });
+  }
   for (const sign of [-1, 1]) {
     const rear = sign > 0,
       z = sign * half;
@@ -443,7 +480,7 @@ export function buildCLA({
     );
     claPanel(c, rear, path, oval, silver);
     c.save();
-    c.translate(0, rear ? 349 : 431);
+    c.translate(0, rear ? 508 : 553);
     c.scale(1, rear ? 1 : 1.3);
     c.fillStyle = "#131821";
     c.fillRect(-273, -61, 546, 122);
@@ -468,7 +505,7 @@ export function buildCLA({
       side: T.DoubleSide,
       depthWrite: false,
     });
-    const [, w, h, b, r] = section(z);
+    const [, , h, b, r] = section(z);
     function bumper(u, t, offset = 0) {
       const ratio = u * 2 - 1,
         edge = side(1, z, t),
@@ -485,7 +522,27 @@ export function buildCLA({
                 (side(1, z, 1)[0] - topX) / (side(1, z, 1)[0] - b),
               )[1];
       const y = edge[1] + (high - h) * t ** 4;
+
       const p = wrap(x, y, z);
+      const blend = (1 - ratio ** 6) * Math.sin(Math.PI * t);
+      // Relief around the plate, intake surrounds and rear valance.
+      const a = Math.abs(ratio);
+      if (rear) {
+        p[2] -=
+          blend *
+          (0.038 *
+            Math.exp(-(((t - 0.36) / 0.093) ** 2)) *
+            Math.max(0, 1 - (a / 0.42) ** 6) +
+            0.019 * Math.exp(-(((t - 0.195) / 0.088) ** 2)));
+      } else {
+        const intake =
+          T.MathUtils.smoothstep(a, 0.48, 0.71) *
+          Math.exp(-(((t - 0.31) / 0.16) ** 4));
+        p[2] +=
+          blend *
+          (0.043 * intake - 0.026 * Math.exp(-(((t - 0.119) / 0.054) ** 2)));
+      }
+
       p[2] += sign * offset;
       return p;
     }
@@ -497,18 +554,18 @@ export function buildCLA({
         rear ? tail : beam,
         (u) =>
           bumper(
-            0.5 + s * (rear ? 0.183 + 0.31 * u : 0.286 + 0.205 * u),
-            rear ? 0.788 + 0.108 * u : 0.813 + 0.105 * u,
+            0.5 + s * (rear ? 0.164 + 0.318 * u : 0.287 + 0.199 * u),
+            rear ? 0.816 + 0.024 * u : 0.777 + 0.122 * u,
             0.008,
           ),
         0.008,
       );
-      if (rear)
+      if (!rear)
         stroke(
           outside,
           chrome,
-          (u) => bumper(0.5 + s * (0.241 + 0.19 * u), 0.087 + 0.01 * u, 0.009),
-          0.008,
+          (u) => bumper(0.5 + s * (0.019 + 0.46 * u), 0.055 + 0.017 * u, 0.009),
+          0.004,
         );
     }
   }
@@ -526,14 +583,29 @@ export function buildCLA({
           Math.PI / 2;
       };
       disc(0.331, 0.223, rubber, 0);
-      disc(0.259, 0.008, chrome, 0.112);
-      disc(0.25, 0.011, black, 0.116);
-      disc(0.188, 0.006, trim, 0.124);
+      disc(0.264, 0.008, trim, 0.112);
+      disc(0.256, 0.011, black, 0.116);
+      disc(0.189, 0.006, rubber, 0.124);
       disc(0.155, 0.004, black, 0.128);
-      disc(0.058, 0.013, chrome, 0.139);
-      disc(0.044, 0.012, black, 0.15);
-      for (let i = 0; i < 5; i++) {
-        const a = (i * Math.PI * 2) / 5;
+      disc(0.051, 0.013, trim, 0.139);
+      disc(0.03, 0.008, chrome, 0.151);
+      disc(0.026, 0.008, black, 0.156);
+      for (let j = 0; j < 3; j++) {
+        const a = (2 * Math.PI * j) / 3;
+        block(
+          spin,
+          chrome,
+          s * 0.161,
+          0.012 * Math.cos(a),
+          0.012 * Math.sin(a),
+          0.002,
+          0.026,
+          0.003,
+        ).rotation.x = a;
+      }
+
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5;
         const strut = (a0, r0, a1, r1, width) => {
           const y = r0 * Math.cos(a0),
             z = r0 * Math.sin(a0),
@@ -541,7 +613,7 @@ export function buildCLA({
             dz = r1 * Math.sin(a1) - z;
           block(
             spin,
-            chrome,
+            graphite,
             s * 0.136,
             y + dy / 2,
             z + dz / 2,
@@ -550,8 +622,8 @@ export function buildCLA({
             width,
           ).rotation.x = Math.atan2(dz, dy);
         };
-        strut(a, 0.046, a, 0.128, 0.038);
-        for (const j of [-1, 1]) strut(a, 0.114, a + j * 0.245, 0.254, 0.018);
+        strut(a, 0.032, a, 0.084, 0.024);
+        for (const j of [-1, 1]) strut(a, 0.074, a + j * 0.129, 0.259, 0.014);
       }
     }
   function batch(g) {
