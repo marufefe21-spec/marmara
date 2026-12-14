@@ -1,4 +1,5 @@
-﻿import * as T from "three";
+﻿import { rearViews } from "./mirrors.js";
+import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // All interior parts are in vehicle coordinates. Door trim follows the same hinge as the exterior skin.
@@ -35,7 +36,7 @@ export function egeaCabin({
     depthWrite: false,
     side: T.DoubleSide,
   });
-  const mirror = new T.MeshBasicMaterial({ color: 0x8da7b7 });
+  const renderMirrors = rearViews(inside);
   const box = (...args) => block(...args);
   const disc = (g, m, x, y, z, r, d = 0.01) => {
     const o = mesh(g, new T.CylinderGeometry(r, r, d, 36), m, x, y, z);
@@ -238,17 +239,7 @@ export function egeaCabin({
       0.091,
       0.043,
     ).rotation.y = -s * 0.38;
-    box(
-      inside,
-      mirror,
-      s * 0.942,
-      1.023,
-      -0.689,
-      0.221,
-      0.109,
-      0.012,
-      0.006,
-    ).rotation.y = -s * 0.38;
+
     bar(
       inside,
       dark,
@@ -263,7 +254,7 @@ export function egeaCabin({
   box(inside, trim, 0, 1.398, -0.361, 1.294, 0.059, 0.11, 0.027);
   bar(fixed, rubber, [0, 1.398, -0.39], [0, 1.329, -0.458], 0.014);
   box(fixed, dark, 0, 1.316, -0.44, 0.232, 0.071, 0.037, 0.018);
-  box(fixed, mirror, 0, 1.316, -0.418, 0.211, 0.052, 0.007, 0.003);
+
   // Dashboard, twin binnacle and horizontal silver fascia.
   box(fixed, leather, 0, 0.776, -0.826, 1.603, 0.374, 0.594, 0.102);
   box(fixed, graphite, 0, 0.809, -0.552, 1.501, 0.211, 0.102, 0.046);
@@ -443,7 +434,12 @@ export function egeaCabin({
   for (const g of [fixed, driver, wheel, inside]) {
     const sets = new Map();
     for (const part of [...g.children]) {
-      if (part.material.map || part.material.transparent) continue;
+      if (
+        part.userData.mirror ||
+        part.material.map ||
+        part.material.transparent
+      )
+        continue;
       part.updateMatrix();
       part.geometry.applyMatrix4(part.matrix);
       if (!sets.has(part.material)) sets.set(part.material, []);
@@ -459,6 +455,7 @@ export function egeaCabin({
   let last = "",
     previousLights;
   return {
+    renderMirrors,
     update(car, lights, angle, cockpit) {
       pivot.rotation.y = -angle;
       inside.visible = cockpit;
@@ -474,14 +471,15 @@ export function egeaCabin({
         radio(lights);
         previousLights = lights;
       }
-      const key = speed + gear + lights;
+      const rpm = Math.round((car.rpm || 820) / 25) * 25;
+      const key = speed + gear + lights + rpm;
       if (key === last) return;
       last = key;
       const c = gauges.ctx;
       c.fillStyle = "#080b10";
       c.fillRect(0, 0, 1024, 408);
       c.textAlign = "center";
-      dial(c, 208, 7, 1, 0.8 + (speed % 34) * 0.08, "rpm × 1000");
+      dial(c, 208, 7, 1, rpm / 1000, "rpm × 1000");
       dial(c, 816, 240, 20, speed, "km/h");
       c.fillStyle = "#eee";
       c.font = "bold 42px Arial";

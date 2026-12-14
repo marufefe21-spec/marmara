@@ -467,6 +467,7 @@ export function vehicle(spec, index) {
   return {
     root,
     eye,
+    renderMirrors: cabin.renderMirrors,
     update(c, cockpit, lights, angle = 0) {
       root.position.set(c.x, c.h + 0.018 + (c.lift || 0), c.z);
       if (hinge) hinge.rotation.y = -angle;

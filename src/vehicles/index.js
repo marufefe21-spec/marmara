@@ -1,4 +1,5 @@
-﻿import * as T from "three";
+﻿import { engineSpeed, vehicleAudio } from "./audio.js";
+import * as T from "three";
 import { fleet } from "./fleet.js";
 import { offset, drive, exitSpot, parking } from "./physics.js";
 import { vehicle } from "./model.js";
@@ -9,8 +10,35 @@ export function garage(scene, camera, w, player, menu) {
   const hud = document.createElement("section");
   hud.id = "motor";
   hud.innerHTML =
-    '<button id="board"></button><button id="lights">Far</button><output id="meter"><span></span><div><b></b> km/sa　<i></i></div></output><button id="halt">Dur</button><div id="pedals"><button id="brake">Fren<br>Geri</button><button id="gas">Gaz</button></div><output id="warning"></output>';
+    '<button id="board"></button><button id="lights">Far</button><output id="meter"><span></span><div><b></b> km/sa　<i></i></div></output><button id="halt">Dur</button><div id="pedals"><button id="brake">Fren<br>Geri</button><button id="gas">Gaz</button></div><div id="soundControls" hidden><button id="horn" aria-label="Korna" title="Korna (H)">Korna</button><button id="mute" aria-label="Sesi kapat" aria-pressed="false">Ses açık</button></div><output id="warning"></output>';
   document.body.append(hud);
+  const audio = vehicleAudio(),
+    sound = $("#soundControls"),
+    horn = $("#horn"),
+    mute = $("#mute");
+  const egea = () => spec().body === "egea";
+  function playHorn(on) {
+    if (on && (!active || transition || !egea() || menu.open)) return;
+    if (on) audio.unlock();
+    horn.classList.toggle("held", on);
+    audio.honk(on);
+  }
+  horn.onpointerdown = (e) => {
+    horn.setPointerCapture(e.pointerId);
+    playHorn(true);
+  };
+  horn.onpointerup =
+    horn.onlostpointercapture =
+    horn.onpointercancel =
+      () => playHorn(false);
+  mute.onclick = () => {
+    audio.unlock();
+    const off = audio.toggle();
+    mute.setAttribute("aria-pressed", off);
+    mute.setAttribute("aria-label", off ? "Sesi aç" : "Sesi kapat");
+    mute.textContent = off ? "Ses kapalı" : "Ses açık";
+    mute.blur();
+  };
   const field = document.createElement("label");
   field.textContent = "Test aracı ";
   const select = document.createElement("select");
@@ -52,6 +80,9 @@ export function garage(scene, camera, w, player, menu) {
     lastYaw = 0,
     inCabin = false;
   function reset() {
+    playHorn(false);
+    audio.stop();
+    sound.hidden = true;
     transition = null;
     inCabin = false;
     lookUntil = 0;
@@ -79,6 +110,9 @@ export function garage(scene, camera, w, player, menu) {
       let spot = exitSpot(w, car, spec());
       if (!spot) return warn("İniş alanı kapalı. Aracı biraz ilerlet.");
 
+      playHorn(false);
+      audio.stop();
+      sound.hidden = true;
       if (startDoor(spot)) return;
       Object.assign(player, spot);
       car.v = 0;
@@ -90,6 +124,7 @@ export function garage(scene, camera, w, player, menu) {
         if (!car) return;
       }
 
+      if (egea()) audio.unlock();
       if (startDoor(null)) return;
       enter();
     }
@@ -101,6 +136,7 @@ export function garage(scene, camera, w, player, menu) {
     for (const f of [0, 0.48, 0.9])
       if (!w.allowed(...offset(car, -1.76, f))) return false;
     car.v = 0;
+    audio.door(false);
     transition = { spot, prev: performance.now(), progress: 0, angle: 0 };
     select.disabled = true;
     $("#board").disabled = true;
@@ -108,6 +144,10 @@ export function garage(scene, camera, w, player, menu) {
     return true;
   }
   function enter() {
+    if (egea()) {
+      sound.hidden = false;
+      audio.start();
+    }
     lastYaw = car.yaw;
     active = true;
     select.disabled = true;
@@ -120,7 +160,8 @@ export function garage(scene, camera, w, player, menu) {
       h: car.h,
     });
     $("#keys").textContent =
-      "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn";
+      "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn" +
+      (egea() ? "　H Korna" : "");
   }
   $("#board").onclick = board;
   $("#lights").onclick = () => {
@@ -149,18 +190,46 @@ export function garage(scene, camera, w, player, menu) {
       e.preventDefault();
     }
     if (e.repeat) return;
+    if (e.code === "KeyH") playHorn(true);
     if (e.code === "KeyE") board();
     if (active && e.code === "KeyL") $("#lights").click();
   });
   addEventListener("keyup", (e) => {
+    if (e.code === "KeyH") playHorn(false);
     if (e.code === "Space") stop = false;
   });
+  let unfocused = false,
+    paused = false;
+  addEventListener("focus", () => {
+    unfocused = false;
+    paused = menu.open;
+    audio.pause(paused);
+  });
   addEventListener("blur", () => {
+    unfocused = paused = true;
+    playHorn(false);
+    audio.pause(true);
     gas = reverse = stop = false;
     if (car) car.v = 0;
   });
   const eye = new T.Vector3();
+  const quality = $("#quality");
+  scene.onBeforeRender = (renderer, world, viewCamera) => {
+    if (viewCamera === camera && active && inCabin && !transition)
+      model.renderMirrors?.(
+        renderer,
+        world,
+        camera,
+        model.root,
+        quality.selectedIndex,
+      );
+  };
   function update(dt, right, forward) {
+    if (paused !== (menu.open || unfocused)) {
+      paused = menu.open || unfocused;
+      audio.pause(paused);
+      if (paused) playHorn(false);
+    }
     if (transition) {
       const now = performance.now();
       transition.progress += Math.min(0.135, (now - transition.prev) / 1550);
@@ -174,6 +243,7 @@ export function garage(scene, camera, w, player, menu) {
           : "Biniyorsun…";
         return;
       }
+      audio.door(true);
       const { spot } = transition;
       transition = null;
       $("#board").disabled = false;
@@ -201,6 +271,10 @@ export function garage(scene, camera, w, player, menu) {
     if (!menu.open)
       drive(w, car, spec(), dt, right, throttle, stop || (gas && reverse));
 
+    if (egea() && !menu.open) {
+      const load = engineSpeed(car, throttle, dt);
+      if (!paused) audio.update(car, load, inCabin);
+    }
     const yawDiff = player.yaw - previousYaw;
     if (inCabin && Math.abs(player.yaw - lastYaw) > 0.00001)
       lookUntil = performance.now() + 1650;

@@ -196,3 +196,39 @@
   }
 }
 
+#soundControls:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  left: 18px;
+  top: 230px;
+}
+#soundControls button {
+  font-size: 12px;
+  min-height: 42px;
+  touch-action: none;
+  user-select: none;
+}
+#horn.held {
+  background: #edb458;
+  color: #122231;
+}
+#mute[aria-pressed="true"] {
+  color: #ffcc90;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #soundControls:not([hidden]) {
+    left: 10px;
+    top: 165px;
+  }
+}
+@media (max-width: 520px) {
+  #soundControls:not([hidden]) {
+    top: 217px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  #soundControls:not([hidden]) {
+    top: 97px;
+    left: 154px;
+  }
+}
