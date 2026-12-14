@@ -1,11 +1,16 @@
 ﻿// Synthetic engine, latch and two-tone horn; no network fetches or sample licences.
-export function engineSpeed(car, throttle, dt) {
+export function engineSpeed(car, throttle, dt, cla = false) {
   const speed = Math.abs(car.v) * 3.6;
   const gear = Math.min(5, Math.floor(Math.round(speed) / 34));
   const load = car.braking ? 0 : Math.abs(throttle);
   const target = Math.min(
-    4800,
-    Math.max(820, speed * [102, 58, 41, 32, 26, 22][gear]) + load * 375,
+    cla ? 6600 : 4800,
+    Math.max(
+      cla ? 760 : 820,
+      speed *
+        (cla ? [142, 84, 57, 44, 35, 27] : [102, 58, 41, 32, 26, 22])[gear],
+    ) +
+      load * (cla ? 650 : 375),
   );
   car.rpm =
     (car.rpm || 820) + (target - (car.rpm || 820)) * (1 - Math.exp(-dt * 9));
@@ -118,7 +123,7 @@ export function vehicleAudio() {
     gain.gain.setTargetAtTime(0.195, ctx.currentTime, 0.009);
     horn = { gain, nodes };
   }
-  function start() {
+  function start(cla = false) {
     if (!ctx || engine) return;
     for (let i = 0; i < 4; i++) hit(0.065 + i * 0.052, 0.105, 0.16, 154, 81);
     hit(0.045, 0.36, 0.18, 1120);
@@ -126,9 +131,14 @@ export function vehicleAudio() {
       body = filter(gain, 530);
     const pulse = oscillator(body, 31);
     // Combustion pulses at twice crankshaft frequency, with weaker half-order vibration.
-    const harmonics = new Float32Array([
-      0, 0.23, 0.86, 0.62, 0.48, 0.38, 0.21, 0.28, 0.15, 0.12, 0.07, 0.08, 0.04,
-    ]);
+    const harmonics = new Float32Array(
+      cla
+        ? [0, 0.07, 0.91, 0.11, 0.64, 0.12, 0.28, 0.19, 0.23, 0.08, 0.05]
+        : [
+            0, 0.23, 0.86, 0.62, 0.48, 0.38, 0.21, 0.28, 0.15, 0.12, 0.07, 0.08,
+            0.04,
+          ],
+    );
     pulse.setPeriodicWave(
       ctx.createPeriodicWave(new Float32Array(harmonics.length), harmonics),
     );
@@ -143,6 +153,7 @@ export function vehicleAudio() {
       body,
       wind,
       road,
+      cla,
       ignition: ctx.currentTime + 0.2,
     };
   }
@@ -151,10 +162,10 @@ export function vehicleAudio() {
     const t = ctx.currentTime;
     if (t < engine.ignition) return;
     const rpm = car.rpm || 820;
-    const rev = rpm / 4800;
+    const rev = rpm / (engine.cla ? 6600 : 4800);
     const surge = Math.max(0, 1 - (t - engine.ignition) * 2.6);
     engine.pulse.frequency.setTargetAtTime(
-      (rpm + surge * 530 + 10 * Math.sin(t * 16)) / 30,
+      (rpm + surge * (engine.cla ? 990 : 530) + 10 * Math.sin(t * 16)) / 30,
       t,
       0.042,
     );

@@ -1,4 +1,5 @@
-import { egeaCabin } from "./cabin.js";
+import { buildCLA } from "./cla-body.js";
+import { sedanCabin } from "./cabin.js";
 import { buildEgea } from "./egea.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -53,8 +54,8 @@ export function vehicle(spec, index) {
   }
   const wheels = [];
   let hinge, cabin;
-  if (spec.body === "egea")
-    hinge = buildEgea({
+  if (["cla", "egea"].includes(spec.body))
+    hinge = (spec.body === "cla" ? buildCLA : buildEgea)({
       outside,
       paint,
       beam,
@@ -310,7 +311,7 @@ export function vehicle(spec, index) {
     0.047,
     0,
   );
-  if (spec.body === "egea") {
+  if (hinge) {
     const mask = document.createElement("canvas");
     mask.width = mask.height = 128;
     const brush = mask.getContext("2d");
@@ -326,7 +327,8 @@ export function vehicle(spec, index) {
   shadow.rotation.x = -Math.PI / 2;
   const eye = H - 0.245;
   if (hinge)
-    cabin = egeaCabin({
+    cabin = sedanCabin({
+      spec,
       interior,
       block,
       mesh,
@@ -468,9 +470,13 @@ export function vehicle(spec, index) {
     root,
     eye,
     renderMirrors: cabin.renderMirrors,
+    setAmbient: cabin.setAmbient,
     update(c, cockpit, lights, angle = 0) {
       root.position.set(c.x, c.h + 0.018 + (c.lift || 0), c.z);
-      if (hinge) hinge.rotation.y = -angle;
+      if (hinge) {
+        hinge.rotation.y = -angle;
+        hinge.userData.onSwing?.(angle);
+      }
       if (cockpit || angle > 0) cabin.update(c, lights, angle, cockpit);
       root.rotation.set(c.pitch, -c.yaw, c.roll, "YXZ");
       shell.visible = !cockpit;

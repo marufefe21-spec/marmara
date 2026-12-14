@@ -1,4 +1,5 @@
-﻿import { engineSpeed, vehicleAudio } from "./audio.js";
+import { ambientColor } from "./cla-cabin.js";
+import { engineSpeed, vehicleAudio } from "./audio.js";
 import * as T from "three";
 import { fleet } from "./fleet.js";
 import { offset, drive, exitSpot, parking } from "./physics.js";
@@ -16,9 +17,9 @@ export function garage(scene, camera, w, player, menu) {
     sound = $("#soundControls"),
     horn = $("#horn"),
     mute = $("#mute");
-  const egea = () => spec().body === "egea";
+  const detailed = () => ["cla", "egea"].includes(spec().body);
   function playHorn(on) {
-    if (on && (!active || transition || !egea() || menu.open)) return;
+    if (on && (!active || transition || !detailed() || menu.open)) return;
     if (on) audio.unlock();
     horn.classList.toggle("held", on);
     audio.honk(on);
@@ -47,6 +48,22 @@ export function garage(scene, camera, w, player, menu) {
   field.append(select);
   field.style.cssText = "display:block;margin-bottom:12px";
   menu.querySelector("p").after(field);
+
+  const ambient = document.createElement("label");
+  ambient.innerHTML =
+    '<span></span><input aria-label="CLA ambiyans rengi" type="range" min="0" max="63" step="1" value="47">';
+  const slider = ambient.querySelector("input");
+  ambient.style.cssText =
+    "display:none;margin-bottom:14px;align-items:center;gap:14px;flex-wrap:wrap";
+  slider.style.cssText = "width:210px;max-width:100%;height:26px";
+  field.after(ambient);
+  slider.oninput = () => {
+    const n = Number(slider.value);
+    ambient.querySelector("span").textContent =
+      "Ambiyans  " + (n + 1) + " / 64";
+    slider.style.accentColor = "#" + ambientColor(n).getHexString();
+    model?.setAmbient?.(n);
+  };
   const cars = new Map();
   let active = false,
     lights = false,
@@ -67,6 +84,8 @@ export function garage(scene, camera, w, player, menu) {
     const i = select.selectedIndex;
     if (!cars.has(i)) cars.set(i, vehicle(spec(), i));
     model = cars.get(i);
+    ambient.style.display = spec().body === "cla" ? "flex" : "none";
+    slider.oninput();
     car = parking(w, player, spec());
     if (car) {
       scene.add(model.root);
@@ -124,14 +143,14 @@ export function garage(scene, camera, w, player, menu) {
         if (!car) return;
       }
 
-      if (egea()) audio.unlock();
+      if (detailed()) audio.unlock();
       if (startDoor(null)) return;
       enter();
     }
     $("#board").blur();
   }
   function startDoor(spot) {
-    if (spec().body !== "egea" || spec().model) return false;
+    if (!detailed() || spec().model) return false;
     // A narrow parking space can obstruct the driver's side.
     for (const f of [0, 0.48, 0.9])
       if (!w.allowed(...offset(car, -1.76, f))) return false;
@@ -144,9 +163,9 @@ export function garage(scene, camera, w, player, menu) {
     return true;
   }
   function enter() {
-    if (egea()) {
+    if (detailed()) {
       sound.hidden = false;
-      audio.start();
+      audio.start(spec().body === "cla");
     }
     lastYaw = car.yaw;
     active = true;
@@ -161,7 +180,7 @@ export function garage(scene, camera, w, player, menu) {
     });
     $("#keys").textContent =
       "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn" +
-      (egea() ? "　H Korna" : "");
+      (detailed() ? "　H Korna" : "");
   }
   $("#board").onclick = board;
   $("#lights").onclick = () => {
@@ -271,8 +290,8 @@ export function garage(scene, camera, w, player, menu) {
     if (!menu.open)
       drive(w, car, spec(), dt, right, throttle, stop || (gas && reverse));
 
-    if (egea() && !menu.open) {
-      const load = engineSpeed(car, throttle, dt);
+    if (detailed() && !menu.open) {
+      const load = engineSpeed(car, throttle, dt, spec().body === "cla");
       if (!paused) audio.update(car, load, inCabin);
     }
     const yawDiff = player.yaw - previousYaw;
@@ -321,7 +340,7 @@ export function garage(scene, camera, w, player, menu) {
       return;
     }
     const cockpit = !third;
-    inCabin = cockpit && spec().body === "egea";
+    inCabin = cockpit && detailed();
     model.update(car, cockpit, lights);
     if (cockpit) {
       eye

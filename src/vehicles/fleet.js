@@ -73,7 +73,8 @@ export const fleet = [
     model: null,
   },
   {
-    name: "Mercedes-Benz CLA 200 · 2024",
+    name: "Mercedes-Benz CLA 200 AMG Line · 2024",
+    body: "cla",
     type: "coupe",
     length: 4.69,
     width: 1.83,
@@ -83,7 +84,7 @@ export const fleet = [
     torque: 270,
     kg: 1505,
     grip: 0.96,
-    color: 0xa5adbf,
+    color: 0x536980,
     model: null,
   },
   {

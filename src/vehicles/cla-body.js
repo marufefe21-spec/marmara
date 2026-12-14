@@ -1,0 +1,578 @@
+﻿import * as T from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { claPanel } from "./cla.js";
+
+// C118 coupe. The waist, haunch, roof edge and centre line are separate curves.
+// Section: longitudinal station, maximum width/2, shoulder y, glass base x, roof x, roof y
+const sections = [
+  [-2.345, 0.859, 0.728, 0.759, 0.605, 0.783],
+  [-2.2, 0.88, 0.758, 0.77, 0.62, 0.798],
+  [-1.91, 0.899, 0.799, 0.796, 0.644, 0.825],
+  [-1.56, 0.915, 0.86, 0.791, 0.65, 0.851],
+  [-1.21, 0.9, 0.874, 0.797, 0.66, 0.889],
+  [-0.975, 0.889, 0.883, 0.801, 0.685, 0.931],
+  [-0.823, 0.883, 0.897, 0.803, 0.662, 1.004],
+  [-0.54, 0.875, 0.909, 0.806, 0.632, 1.177],
+  [-0.29, 0.87, 0.924, 0.802, 0.61, 1.315],
+  [-0.085, 0.869, 0.941, 0.796, 0.591, 1.393],
+  [0.19, 0.874, 0.967, 0.79, 0.586, 1.439],
+  [0.405, 0.882, 0.988, 0.785, 0.589, 1.438],
+  [0.702, 0.897, 1.016, 0.783, 0.607, 1.405],
+  [1.04, 0.913, 1.046, 0.778, 0.62, 1.321],
+  [1.366, 0.915, 1.058, 0.763, 0.635, 1.211],
+  [1.65, 0.91, 1.036, 0.746, 0.651, 1.109],
+  [1.932, 0.895, 0.993, 0.731, 0.662, 1.035],
+  [2.163, 0.879, 0.971, 0.735, 0.681, 1.009],
+  [2.345, 0.856, 0.958, 0.747, 0.689, 1.047],
+];
+const lerp = T.MathUtils.lerp;
+function section(z) {
+  let j = 1;
+  while (j < sections.length - 1 && sections[j][0] < z) j++;
+  const a = sections[j - 1],
+    b = sections[j],
+    p = sections[j - 2] || a,
+    q = sections[j + 1] || b;
+  const d = b[0] - a[0],
+    u = (z - a[0]) / d;
+  return a.map(
+    (v, i) =>
+      lerp(v, b[i], u * u * (3 - 2 * u)) +
+      d *
+        u *
+        (1 - u) *
+        (((1 - u) * (b[i] - p[i])) / (b[0] - p[0]) -
+          (u * (q[i] - v)) / (q[0] - a[0])),
+  );
+}
+
+// Soft envelope reflections describe the shoulder and sill without another render pass.
+function lacquer(material, strength) {
+  const m = material.clone();
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <opaque_fragment>",
+      `
+ vec3 reflected=reflect(-normalize(vViewPosition),normal);
+ float elevation=inverseTransformDirection(reflected,viewMatrix).y;
+ float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+ vec3 strip=mix(vec3(.024,.032,.05),vec3(.38,.53,.72),smoothstep(-.09,.36,elevation));
+ strip+=vec3(.33,.42,.52)*(1.-smoothstep(.0,.084,abs(elevation-.192)));
+ strip+=vec3(.09,.13,.18)*(1.-smoothstep(.0,.035,abs(elevation+.36)));
+ outgoingLight=mix(outgoingLight,strip,clamp((.115+rim*.34)*${strength.toFixed(2)},.0,.64));
+ #include <opaque_fragment>`,
+    );
+  };
+  m.customProgramCacheKey = () => "cla_finish_" + strength;
+  return m;
+}
+export function buildCLA({
+  outside,
+  paint,
+  beam,
+  tail,
+  chrome,
+  trim,
+  rubber,
+  block,
+  mesh,
+  wheels,
+  spec,
+}) {
+  const skin = lacquer(paint, 1.26),
+    glass = lacquer(
+      new T.MeshPhongMaterial({ color: 0x0b1622, side: T.DoubleSide }),
+      0.72,
+    );
+  const black = new T.MeshPhongMaterial({
+      color: 0x101318,
+      side: T.DoubleSide,
+    }),
+    seam = new T.MeshBasicMaterial({ color: 0x111822, side: T.DoubleSide });
+  const red = new T.MeshBasicMaterial({ color: 0xa00924, side: T.DoubleSide });
+  const hinge = new T.Group(),
+    door = new T.Group();
+  hinge.position.set(-0.85, 0, -0.948);
+  door.position.copy(hinge.position).negate();
+  const openingGlass = lacquer(
+    new T.MeshPhongMaterial({
+      color: 0x122232,
+      side: T.DoubleSide,
+      transparent: true,
+    }),
+    0.72,
+  );
+  hinge.userData.onSwing = (angle) => {
+    openingGlass.opacity = 1 - 0.65 * Math.min(1, angle * 3);
+  };
+  hinge.add(door);
+  outside.add(hinge);
+  const half = spec.length / 2,
+    ax = spec.base / 2,
+    arch = 0.356;
+  function patch(g, m, n, k, fn) {
+    const coords = [],
+      uv = [],
+      ix = [];
+    for (let j = 0; j <= k; j++)
+      for (let i = 0; i <= n; i++) {
+        const a = coords.length / 3,
+          b = a + n + 1;
+        coords.push(...fn(i / n, j / k));
+        uv.push(i / n, j / k);
+        if (i < n && j < k) ix.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
+    geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geo.setIndex(ix);
+    geo.computeVertexNormals();
+    return mesh(g, geo, m);
+  }
+  function stroke(g, m, fn, r, n = 20) {
+    const pts = Array.from(
+      { length: n + 1 },
+      (_, i) => new T.Vector3(...fn(i / n)),
+    );
+    mesh(g, new T.TubeGeometry(new T.CatmullRomCurve3(pts), n, r, 6), m);
+  }
+  // Rounded plan view, with a recessed lower bumper and a short upturned lip.
+  function wrap(x, y, z) {
+    const u = Math.max(0, (Math.abs(z) - 1.68) / (half - 1.68));
+    return [
+      x,
+      y,
+      z -
+        Math.sign(z) *
+          u *
+          u *
+          (0.127 * x * x +
+            0.447 * Math.abs(x) ** 5 +
+            0.056 * Math.max(0, 0.54 - y)),
+    ];
+  }
+  function base(z) {
+    return 0.128 + 0.077 * Math.max(0, Math.abs(z) - 1.56);
+  }
+  function side(s, z, t, cut = false) {
+    const [, w, h] = section(z),
+      d = Math.abs(Math.abs(z) - ax);
+    const y = lerp(
+      cut ? 0.333 + Math.sqrt(Math.max(0, arch * arch - d * d)) : base(z),
+      h,
+      t,
+    );
+    const y0 = (y - base(z)) / (h - base(z));
+    const swell = Math.exp(-(((Math.abs(z) - ax) / 0.462) ** 2));
+    const sculpt =
+      (1 - swell) *
+      (0.021 * Math.exp(-(((y0 - 0.41 - 0.067 * z) / 0.192) ** 2)) -
+        0.009 * Math.exp(-(((y0 - 0.196 - 0.055 * z) / 0.056) ** 2)));
+    const x =
+      w -
+      0.128 * (y0 - 0.713) ** 2 -
+      sculpt -
+      0.032 * y0 ** 14 -
+      0.01 * (1 - swell) * Math.exp(-(((y0 - 0.816) / 0.081) ** 2));
+    return wrap(s * x, y, z);
+  }
+  function belt(s, z) {
+    const [, , h, b] = section(z);
+    return wrap(s * b, h + 0.018, z);
+  }
+  function shoulder(s, z, t) {
+    const a = side(s, z, 1),
+      b = belt(s, z);
+    return a.map(
+      (v, i) =>
+        lerp(v, b[i], t) + (i === 1 ? 0.012 * Math.sin(Math.PI * t) : 0),
+    );
+  }
+  function top(z, u) {
+    const [, , h, , , y] = section(z),
+      x = u * section(z)[4];
+    const rise = y - h;
+    return wrap(
+      x,
+      y -
+        (0.019 + rise * 0.064 + 0.04 * Math.max(0, (z - 2.15) / 0.195)) * u * u,
+      z,
+    );
+  }
+  function pillar(s, z, t) {
+    const a = belt(s, z),
+      b = top(z, s);
+    return a.map(
+      (v, i) =>
+        lerp(v, b[i], t) + (i === 0 ? s * 0.017 * Math.sin(Math.PI * t) : 0),
+    );
+  }
+  const breakAt = (t) => 0.162 + 0.141 * t - 0.047 * Math.sin(t * Math.PI);
+  const leading = (t) => -0.959 + 0.049 * t * t;
+  for (const s of [-1, 1]) {
+    const front = s < 0 ? door : outside;
+    const fn = (z, t) => side(s, z, t);
+    const bounds = [
+      () => -half,
+      () => -ax - arch,
+      () => -ax + arch,
+      leading,
+      breakAt,
+      () => ax - arch,
+      () => ax + arch,
+      () => half,
+    ];
+    for (let i = 0; i < bounds.length - 1; i++) {
+      const a = bounds[i],
+        b = bounds[i + 1],
+        cut = i === 1 || i === 5,
+        g = i === 3 ? front : outside;
+      const position = (u, t) =>
+        lerp(a(t), b(t), cut ? (1 - Math.cos(Math.PI * u)) / 2 : u);
+      patch(g, skin, cut ? 40 : 24, 22, (u, t) =>
+        side(s, position(u, t), t, cut),
+      );
+      if (cut) {
+        const lip = (u) => side(s, position(u, 0), 0, true);
+        stroke(outside, skin, lip, 0.014, 38);
+        patch(outside, black, 40, 1, (u, t) => {
+          const p = lip(u);
+          p[0] -= s * t * 0.26;
+          return p;
+        });
+        for (const u of [0, 1]) {
+          const z = position(u, 0);
+          patch(outside, black, 1, 10, (v, t) => {
+            const p = fn(
+              z,
+              (t * (0.333 - base(z))) / (section(z)[2] - base(z)),
+            );
+            p[0] -= s * v * 0.26;
+            return p;
+          });
+        }
+      }
+    }
+    for (const zFn of [leading, breakAt, (t) => 0.935 + 0.355 * t ** 3]) {
+      stroke(
+        outside,
+        seam,
+        (t) => {
+          const z = zFn(t),
+            p = fn(z, t);
+          p[0] += s * 0.003;
+          return p;
+        },
+        0.004,
+      );
+    }
+    for (const [a, b, g] of [
+      [-half, leading(1), outside],
+      [leading(1), breakAt(1), front],
+      [breakAt(1), half, outside],
+    ]) {
+      patch(g, skin, 52, 7, (u, t) => shoulder(s, lerp(a, b, u), t));
+    }
+    // Continuous teardrop window opening. The B pillar remains on the chassis.
+    for (const [a, b, g, m] of [
+      [-half, -0.91, outside, skin],
+      [-0.91, 0.303, front, glass],
+      [0.303, 1.566, outside, glass],
+      [1.566, half, outside, skin],
+    ]) {
+      const win = m === glass;
+      const lower = (z) =>
+        win ? 0.026 + 0.715 * Math.max(0, (z - 0.95) / 0.616) ** 2 : 0;
+      const upper = (z) =>
+        win ? 0.946 - 0.185 * Math.max(0, (z - 0.91) / 0.656) ** 2 : 1;
+      patch(g, win && g === door ? openingGlass : m, 42, 8, (u, v) => {
+        const z = lerp(a, b, u);
+        return pillar(s, z, lerp(lower(z), upper(z), v));
+      });
+      if (win) {
+        patch(g, skin, 42, 3, (u, v) => {
+          const z = lerp(a, b, u);
+          return pillar(s, z, v * lower(z));
+        });
+        patch(outside, skin, 42, 3, (u, v) => {
+          const z = lerp(a, b, u);
+          return pillar(s, z, lerp(upper(z), 1, v));
+        });
+        for (const f of [lower, upper])
+          stroke(
+            outside,
+            black,
+            (u) => {
+              const z = lerp(a, b, u);
+              return pillar(s, z, f(z));
+            },
+            0.009,
+            34,
+          );
+      }
+    }
+    patch(outside, black, 4, 12, (u, t) => {
+      const p = pillar(s, 0.305 + 0.082 * u - 0.083 * t, t * 0.95);
+      p[0] += 0.005 * s;
+      return p;
+    });
+    patch(outside, black, 3, 9, (u, t) => {
+      const p = pillar(s, 1.148 + 0.018 * u - 0.12 * t, 0.09 + 0.84 * t);
+      p[0] += 0.004 * s;
+      return p;
+    });
+    for (const z of [0.138, 1.047]) {
+      const g = z < 0.5 ? front : outside;
+      const [x, y] = fn(z, 0.877);
+      block(g, black, x, y, z, 0.025, 0.041, 0.181, 0.012).rotation.x = -0.078;
+      block(
+        g,
+        skin,
+        x + s * 0.017,
+        y + 0.01,
+        z,
+        0.033,
+        0.029,
+        0.172,
+        0.014,
+      ).rotation.x = -0.078;
+    }
+    block(outside, black, s * 0.817, 0.148, 0, 0.095, 0.068, 1.993, 0.028);
+    stroke(
+      outside,
+      chrome,
+      (u) => [
+        s * 0.865,
+        0.165 + 0.011 * Math.sin(Math.PI * u),
+        lerp(-0.986, 0.986, u),
+      ],
+      0.007,
+    );
+    block(
+      front,
+      black,
+      s * 0.87,
+      0.964,
+      -0.698,
+      0.163,
+      0.038,
+      0.092,
+      0.018,
+    ).rotation.z = s * 0.29;
+    block(front, black, s * 0.986, 1.002, -0.678, 0.218, 0.107, 0.155, 0.053);
+    block(front, chrome, s * 0.993, 1.003, -0.605, 0.161, 0.072, 0.008, 0.004);
+    block(front, beam, s * 1.014, 1.005, -0.745, 0.115, 0.008, 0.011, 0.004);
+    for (const dir of [-1, 1]) {
+      const lens = (u, v) => {
+        const z = dir * lerp(dir < 0 ? 1.972 : 1.892, half, u);
+        const p = fn(
+          z,
+          (dir < 0 ? 0.981 : 0.949) -
+            u * ((dir < 0 ? 0.208 : 0.24) - 0.164 * v),
+        );
+        p[0] += s * 0.006;
+        return p;
+      };
+      patch(outside, dir < 0 ? glass : red, 26, 8, lens);
+      stroke(outside, dir < 0 ? beam : tail, (u) => lens(u, 0.74), 0.008);
+    }
+    for (const x of [0.389, 0.754])
+      stroke(
+        outside,
+        skin,
+        (u) => top(lerp(-2.25, -1.01, u), s * (x + 0.113 * u)),
+        0.009,
+      );
+    stroke(
+      outside,
+      seam,
+      (u) => top(lerp(-2.296, -1.006, u), s * (0.78 + 0.117 * u)),
+      0.004,
+    );
+  }
+  // Bowed windshield, black panoramic roof and the sloping rear backlight.
+  const join = (z, u) =>
+    z + (0.995 - u * u) * (z === -0.94 ? -0.135 : z === 1.865 ? 0.086 : 0);
+  for (const [a, b, m] of [
+    [-half, -0.94, skin],
+    [-0.94, -0.092, glass],
+    [-0.092, 0.86, black],
+    [0.86, 1.865, glass],
+    [1.865, half, skin],
+  ]) {
+    patch(outside, m, 40, 32, (u, v) => {
+      const k = u * 2 - 1;
+      return top(lerp(join(a, k), join(b, k), v), k);
+    });
+    if (m !== skin)
+      for (const s of [-1, 1])
+        stroke(outside, skin, (u) => top(lerp(a, b, u), s), 0.024);
+  }
+  stroke(outside, skin, (u) => top(2.332, 1.96 * u - 0.98), 0.016);
+  block(outside, tail, 0, 1.082, 1.794, 0.374, 0.022, 0.037, 0.01);
+  block(outside, black, 0, 0.161, 0, 1.461, 0.067, 4.241, 0.03);
+  for (const sign of [-1, 1]) {
+    const rear = sign > 0,
+      z = sign * half;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1680;
+    canvas.height = 800;
+    const c = canvas.getContext("2d");
+    c.translate(840, 0);
+    c.scale(sign, 1);
+    const path = (d, col, border, w = 6) => {
+      const p = new Path2D(d);
+      c.fillStyle = col;
+      c.fill(p);
+      if (border) {
+        c.strokeStyle = border;
+        c.lineWidth = w;
+        c.stroke(p);
+      }
+      return p;
+    };
+    const oval = (x, y, r, h, col) => {
+      c.fillStyle = col;
+      c.beginPath();
+      c.ellipse(x, y, r, h, 0, 0, Math.PI * 2);
+      c.fill();
+    };
+    const silver = c.createLinearGradient(0, 80, 0, 570);
+    ["#596979", "#eff7ff", "#82919f", "#e1f2ff"].forEach((color, i) =>
+      silver.addColorStop(i / 3, color),
+    );
+    claPanel(c, rear, path, oval, silver);
+    c.save();
+    c.translate(0, rear ? 349 : 431);
+    c.scale(1, rear ? 1 : 1.3);
+    c.fillStyle = "#131821";
+    c.fillRect(-273, -61, 546, 122);
+    c.fillStyle = "#fafafa";
+    c.fillRect(-265, -54, 530, 108);
+    c.fillStyle = "#104eaf";
+    c.fillRect(-265, -54, 37, 108);
+    c.fillStyle = "white";
+    c.font = "bold 21px Arial";
+    c.fillText("TR", -260, 40);
+    c.fillStyle = "#101420";
+    c.font = "bold 90px Arial";
+    c.textAlign = "center";
+    c.fillText("34 MR 006", 16, 32, 438);
+    c.restore();
+    const tex = new T.CanvasTexture(canvas);
+    tex.colorSpace = T.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const decal = new T.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+    });
+    const [, w, h, b, r] = section(z);
+    function bumper(u, t, offset = 0) {
+      const ratio = u * 2 - 1,
+        edge = side(1, z, t),
+        x = edge[0] * ratio;
+      const topX = Math.abs(ratio) * side(1, z, 1)[0];
+      const high =
+        topX <= r
+          ? top(z, topX / r)[1]
+          : topX <= b
+            ? lerp(top(z, 1)[1], h + 0.018, (topX - r) / (b - r))
+            : shoulder(
+                1,
+                z,
+                (side(1, z, 1)[0] - topX) / (side(1, z, 1)[0] - b),
+              )[1];
+      const y = edge[1] + (high - h) * t ** 4;
+      const p = wrap(x, y, z);
+      p[2] += sign * offset;
+      return p;
+    }
+    patch(outside, skin, 76, 22, bumper);
+    patch(outside, decal, 76, 22, (u, t) => bumper(u, t, 0.003));
+    for (const s of [-1, 1]) {
+      stroke(
+        outside,
+        rear ? tail : beam,
+        (u) =>
+          bumper(
+            0.5 + s * (rear ? 0.183 + 0.31 * u : 0.286 + 0.205 * u),
+            rear ? 0.788 + 0.108 * u : 0.813 + 0.105 * u,
+            0.008,
+          ),
+        0.008,
+      );
+      if (rear)
+        stroke(
+          outside,
+          chrome,
+          (u) => bumper(0.5 + s * (0.241 + 0.19 * u), 0.087 + 0.01 * u, 0.009),
+          0.008,
+        );
+    }
+  }
+  // Low-profile tyres, recessed brake rotors and five split Y spokes.
+  for (const s of [-1, 1])
+    for (const axle of [-1, 1]) {
+      const steer = new T.Group(),
+        spin = new T.Group();
+      steer.position.set(s * 0.794, 0.333, axle * ax);
+      outside.add(steer);
+      steer.add(spin);
+      wheels.push({ steer, spin, front: axle < 0 });
+      const disc = (r, d, m, x) => {
+        mesh(spin, new T.CylinderGeometry(r, r, d, 48), m, s * x).rotation.z =
+          Math.PI / 2;
+      };
+      disc(0.331, 0.223, rubber, 0);
+      disc(0.259, 0.008, chrome, 0.112);
+      disc(0.25, 0.011, black, 0.116);
+      disc(0.188, 0.006, trim, 0.124);
+      disc(0.155, 0.004, black, 0.128);
+      disc(0.058, 0.013, chrome, 0.139);
+      disc(0.044, 0.012, black, 0.15);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        const strut = (a0, r0, a1, r1, width) => {
+          const y = r0 * Math.cos(a0),
+            z = r0 * Math.sin(a0),
+            dy = r1 * Math.cos(a1) - y,
+            dz = r1 * Math.sin(a1) - z;
+          block(
+            spin,
+            chrome,
+            s * 0.136,
+            y + dy / 2,
+            z + dz / 2,
+            0.016,
+            Math.hypot(dy, dz),
+            width,
+          ).rotation.x = Math.atan2(dz, dy);
+        };
+        strut(a, 0.046, a, 0.128, 0.038);
+        for (const j of [-1, 1]) strut(a, 0.114, a + j * 0.245, 0.254, 0.018);
+      }
+    }
+  function batch(g) {
+    const sets = new Map();
+    for (const part of [...g.children]) {
+      if (!part.isMesh) continue;
+      part.updateMatrix();
+      part.geometry.applyMatrix4(part.matrix);
+      if (!sets.has(part.material)) sets.set(part.material, []);
+      const geo = part.geometry;
+      if (!geo.index)
+        geo.setIndex(
+          Array.from({ length: geo.attributes.position.count }, (_, i) => i),
+        );
+      sets.get(part.material).push(geo);
+      g.remove(part);
+    }
+    for (const [m, geos] of sets) mesh(g, mergeGeometries(geos), m);
+  }
+  batch(door);
+  batch(outside);
+  for (const { spin } of wheels) batch(spin);
+  return hinge;
+}
