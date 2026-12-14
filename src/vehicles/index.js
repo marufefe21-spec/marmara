@@ -1,6 +1,6 @@
 ﻿import * as T from "three";
 import { fleet } from "./fleet.js";
-import { drive, exitSpot, parking } from "./physics.js";
+import { offset, drive, exitSpot, parking } from "./physics.js";
 import { vehicle } from "./model.js";
 import "./vehicles.css";
 export function garage(scene, camera, w, player, menu) {
@@ -46,7 +46,17 @@ export function garage(scene, camera, w, player, menu) {
       model.update(car, false, false);
     } else warn("Aracı çağırmak için açık bir alana geç");
   }
+
+  let transition = null,
+    lookUntil = 0,
+    lastYaw = 0,
+    inCabin = false;
   function reset() {
+    transition = null;
+    inCabin = false;
+    lookUntil = 0;
+    $("#board").disabled = false;
+
     active = lights = gas = reverse = stop = false;
     document.body.classList.remove("driving");
     $("#keys").textContent = oldKeys;
@@ -58,16 +68,18 @@ export function garage(scene, camera, w, player, menu) {
     place();
   }
   select.onchange = () => {
-    if (!active) place();
+    if (!active && !transition) place();
   };
   const near = () =>
     car && Math.hypot(car.x - player.x, car.z - player.z) <= 5.8;
   function board() {
-    if (menu.open) return;
+    if (menu.open || transition) return;
     if (active) {
       if (Math.abs(car.v) > 0.35) return warn("İnmek için önce dur");
       let spot = exitSpot(w, car, spec());
       if (!spot) return warn("İniş alanı kapalı. Aracı biraz ilerlet.");
+
+      if (startDoor(spot)) return;
       Object.assign(player, spot);
       car.v = 0;
       reset();
@@ -77,20 +89,38 @@ export function garage(scene, camera, w, player, menu) {
         place();
         if (!car) return;
       }
-      active = true;
-      select.disabled = true;
-      document.body.classList.add("driving");
-      Object.assign(player, {
-        x: car.x,
-        z: car.z,
-        yaw: car.yaw,
-        pitch: 0,
-        h: car.h,
-      });
-      $("#keys").textContent =
-        "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn";
+
+      if (startDoor(null)) return;
+      enter();
     }
     $("#board").blur();
+  }
+  function startDoor(spot) {
+    if (spec().body !== "egea" || spec().model) return false;
+    // A narrow parking space can obstruct the driver's side.
+    for (const f of [0, 0.48, 0.9])
+      if (!w.allowed(...offset(car, -1.76, f))) return false;
+    car.v = 0;
+    transition = { spot, prev: performance.now(), progress: 0, angle: 0 };
+    select.disabled = true;
+    $("#board").disabled = true;
+    $("#board").blur();
+    return true;
+  }
+  function enter() {
+    lastYaw = car.yaw;
+    active = true;
+    select.disabled = true;
+    document.body.classList.add("driving");
+    Object.assign(player, {
+      x: car.x,
+      z: car.z,
+      yaw: car.yaw,
+      pitch: 0,
+      h: car.h,
+    });
+    $("#keys").textContent =
+      "W Gaz　S Fren / geri　A D Direksiyon　Boşluk Dur　C Kamera　L Far　E İn";
   }
   $("#board").onclick = board;
   $("#lights").onclick = () => {
@@ -131,6 +161,28 @@ export function garage(scene, camera, w, player, menu) {
   });
   const eye = new T.Vector3();
   function update(dt, right, forward) {
+    if (transition) {
+      const now = performance.now();
+      transition.progress += Math.min(0.135, (now - transition.prev) / 1550);
+      transition.prev = now;
+      const t = transition.progress;
+      transition.angle =
+        1.08 * T.MathUtils.smoothstep(Math.min(t, 1 - t), 0, 0.405);
+      if (t < 1) {
+        $("#board").textContent = transition.spot
+          ? "İniyorsun…"
+          : "Biniyorsun…";
+        return;
+      }
+      const { spot } = transition;
+      transition = null;
+      $("#board").disabled = false;
+      if (spot) {
+        Object.assign(player, spot);
+        reset();
+        model.update(car, false, false);
+      } else enter();
+    }
     const label = active
       ? "İn · E"
       : near()
@@ -148,15 +200,22 @@ export function garage(scene, camera, w, player, menu) {
     const previousYaw = car.yaw;
     if (!menu.open)
       drive(w, car, spec(), dt, right, throttle, stop || (gas && reverse));
+
     const yawDiff = player.yaw - previousYaw;
+    if (inCabin && Math.abs(player.yaw - lastYaw) > 0.00001)
+      lookUntil = performance.now() + 1650;
+    const hold = inCabin && performance.now() < lookUntil;
     Object.assign(player, {
       x: car.x,
       z: car.z,
       h: car.h,
       street: car.street || "Test sürüşü",
       yaw:
-        car.yaw + T.MathUtils.clamp(yawDiff, -1.6, 1.6) * Math.exp(-dt * 3.4),
+        car.yaw +
+        T.MathUtils.clamp(yawDiff, -1.6, 1.6) *
+          (hold ? 1 : Math.exp(-dt * 3.4)),
     });
+    lastYaw = player.yaw;
     const speed = Math.round(Math.abs(car.v) * 3.6);
     $("#meter span").textContent = spec().name;
     $("#meter b").textContent = speed;
@@ -168,16 +227,38 @@ export function garage(scene, camera, w, player, menu) {
           : "P";
   }
   function view(third) {
+    if (transition) {
+      model.update(car, false, lights, transition.angle);
+      const at = new T.Vector3(-0.55, 0.86, -0.19)
+        .applyQuaternion(model.root.quaternion)
+        .add(model.root.position);
+      const pos = new T.Vector3(-3.28, 1.62, 2.09)
+        .applyQuaternion(model.root.quaternion)
+        .add(model.root.position);
+      for (let d = 0.1; d <= 1; d += 0.05) {
+        eye.lerpVectors(at, pos, d);
+        if (!w.allowed(eye.x, eye.z) || w.ground(eye.x, eye.z) > eye.y - 0.14) {
+          pos.lerpVectors(at, pos, Math.max(0.08, d - 0.06));
+          break;
+        }
+      }
+      camera.position.copy(pos);
+      camera.lookAt(at);
+      return;
+    }
     const cockpit = !third;
+    inCabin = cockpit && spec().body === "egea";
     model.update(car, cockpit, lights);
     if (cockpit) {
       eye
-        .set(-0.34, model.eye, 0.18)
+        .set(-0.34, inCabin ? 1.207 : model.eye, inCabin ? 0.315 : 0.18)
         .applyQuaternion(model.root.quaternion)
         .add(model.root.position);
       camera.position.copy(eye);
       camera.rotation.set(
-        car.pitch - 0.103 + player.pitch * 0.38,
+        car.pitch -
+          (inCabin ? 0.174 : 0.103) +
+          player.pitch * (inCabin ? 0.63 : 0.38),
         -player.yaw,
         car.roll * 0.6,
         "YXZ",
@@ -225,7 +306,7 @@ export function garage(scene, camera, w, player, menu) {
   travel();
   return {
     get active() {
-      return active;
+      return active || !!transition;
     },
     travel,
     update,

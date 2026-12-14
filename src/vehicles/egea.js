@@ -15,6 +15,13 @@ export function buildEgea({
   wheels,
   spec,
 }) {
+  const hinge = new T.Group(),
+    door = new T.Group();
+  hinge.position.set(-0.85, 0, -0.948);
+  door.position.copy(hinge.position).negate();
+  hinge.add(door);
+  outside.add(hinge);
+  let target = outside;
   const glass = new T.MeshPhongMaterial({
     color: 0x203748,
     specular: 0x99cbe6,
@@ -41,11 +48,11 @@ export function buildEgea({
     g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
-    return mesh(outside, g, mat);
+    return mesh(target, g, mat);
   }
   function line(mat, pts, r = 0.005) {
     mesh(
-      outside,
+      target,
       new T.TubeGeometry(
         new T.CatmullRomCurve3(pts.map((p) => new T.Vector3(...p))),
         Math.max(8, pts.length * 2),
@@ -137,7 +144,17 @@ export function buildEgea({
       const arch = i % 2 === 0;
       const zAt = (u) =>
         mix(cuts[i - 1], cuts[i], arch ? (1 - Math.cos(u * Math.PI)) / 2 : u);
-      grid(paint, 32, 16, (u, t) => mirror(flank(zAt(u), t, arch)));
+
+      if (side < 0 && i === 3) {
+        target = door;
+        grid(paint, 22, 16, (u, t) =>
+          mirror(flank(mix(cuts[2], 0.145, u), t, false)),
+        );
+        target = outside;
+        grid(paint, 16, 16, (u, t) =>
+          mirror(flank(mix(0.145, cuts[3], u), t, false)),
+        );
+      } else grid(paint, 32, 16, (u, t) => mirror(flank(zAt(u), t, arch)));
       if (arch) {
         const lip = range(0, 1, 33).map((u) => mirror(flank(zAt(u), 0)));
         line(paint, lip, 0.014);
@@ -152,13 +169,20 @@ export function buildEgea({
           });
       }
     }
-    grid(paint, 100, 8, (u, t) =>
-      mirror(windowPoint(mix(-2.265, 2.265, u), t)),
-    );
+
+    for (const [a, b] of [
+      [-2.265, -0.948],
+      [-0.948, 0.145],
+      [0.145, 2.265],
+    ]) {
+      target = side < 0 && a === -0.948 ? door : outside;
+      grid(paint, 44, 8, (u, t) => mirror(windowPoint(mix(a, b, u), t)));
+    }
     for (const [a, b] of [
       [-1.057, 0.126],
       [0.167, 1.39],
     ]) {
+      target = side < 0 && a < 0 ? door : outside;
       const frame = (u, t) => {
         const z = mix(a, b, u),
           k = Math.min(1, (z + 1.057) * 3.6, (1.39 - z) * 3.4);
@@ -178,9 +202,16 @@ export function buildEgea({
           0.01,
         );
     }
-    grid(trim, 2, 8, (u, t) =>
-      mirror(windowPoint(mix(0.07, 0.21, u), t * 0.91), 0.011),
-    );
+    for (const a of [0.07, 0.145]) {
+      target = side < 0 && a < 0.145 ? door : outside;
+      grid(trim, 2, 8, (u, t) =>
+        mirror(
+          windowPoint(mix(a, a === 0.07 ? 0.145 : 0.21, u), t * 0.91),
+          0.011,
+        ),
+      );
+    }
+    target = outside;
     for (const z of [-1.015, 0.145, 1.12]) {
       line(
         seam,
@@ -191,8 +222,9 @@ export function buildEgea({
       );
     }
     for (const z of [-0.01, 0.932]) {
+      target = side < 0 && z < 0 ? door : outside;
       block(
-        outside,
+        target,
         trim,
         side * 0.871,
         0.878 + 0.036 * z,
@@ -203,7 +235,7 @@ export function buildEgea({
         0.014,
       );
       block(
-        outside,
+        target,
         paint,
         side * 0.89,
         0.883 + 0.036 * z,
@@ -214,8 +246,9 @@ export function buildEgea({
         0.014,
       );
     }
+    target = side < 0 ? door : outside;
     block(
-      outside,
+      target,
       trim,
       side * 0.885,
       0.994,
@@ -226,7 +259,7 @@ export function buildEgea({
       0.026,
     );
     block(
-      outside,
+      target,
       paint,
       side * 0.986,
       1.039,
@@ -237,7 +270,7 @@ export function buildEgea({
       0.055,
     );
     block(
-      outside,
+      target,
       glass,
       side * 0.985,
       1.039,
@@ -247,6 +280,7 @@ export function buildEgea({
       0.014,
       0.007,
     );
+    target = outside;
     line(
       seam,
       range(-2.24, -1.16, 20).map((z) =>
@@ -538,6 +572,8 @@ export function buildEgea({
     }
     for (const [mat, geos] of sets) mesh(group, mergeGeometries(geos), mat);
   }
+  batch(door);
   batch(outside);
   for (const { spin } of wheels) batch(spin);
+  return hinge;
 }

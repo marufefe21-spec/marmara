@@ -1,3 +1,4 @@
+import { egeaCabin } from "./cabin.js";
 import { buildEgea } from "./egea.js";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -51,8 +52,9 @@ export function vehicle(spec, index) {
     );
   }
   const wheels = [];
+  let hinge, cabin;
   if (spec.body === "egea")
-    buildEgea({
+    hinge = buildEgea({
       outside,
       paint,
       beam,
@@ -323,91 +325,119 @@ export function vehicle(spec, index) {
   }
   shadow.rotation.x = -Math.PI / 2;
   const eye = H - 0.245;
-  block(interior, leather, 0, eye - 0.43, -0.71, 2 * W, 0.35, 0.61, 0.08);
-  block(interior, chrome, 0, eye - 0.396, -0.398, 2 * W, 0.021, 0.018);
-  block(interior, paint, 0, eye - 0.414, -1.5, 1.75, 0.15, 1.37, 0.07);
-  const wheel = new T.Group();
-  wheel.position.set(-0.34, eye - 0.306, -0.38);
-  wheel.rotation.x = -0.29;
-  interior.add(wheel);
-  mesh(wheel, new T.TorusGeometry(0.177, 0.021, 8, 36), rubber);
-  block(wheel, leather, 0, 0, 0, 0.15, 0.112, 0.075, 0.024);
-  block(wheel, chrome, 0, 0.003, -0.01, 0.335, 0.028, 0.023);
-  block(wheel, trim, 0, -0.095, 0, 0.054, 0.16, 0.026);
-  for (let side of [-1, 1]) {
-    block(
+  if (hinge)
+    cabin = egeaCabin({
       interior,
+      block,
+      mesh,
+      paint,
       trim,
-      side * W * 0.96,
-      eye,
-      -0.61,
-      0.104,
-      1.72,
-      0.13,
-    ).rotation.x = -0.71;
-    mesh(
-      interior,
-      new T.CylinderGeometry(0.075, 0.075, 0.018, 28),
-      bright(0x1d4052),
-      -0.34 + side * 0.09,
-      eye - 0.229,
-      -0.5,
-    ).rotation.x = Math.PI / 2;
-  }
-  block(interior, trim, 0.12, eye - 0.3, -0.42, 0.39, 0.205, 0.052, 0.018);
-  block(interior, bright(0x2b5766), 0.12, eye - 0.3, -0.39, 0.353, 0.17, 0.014);
-
-  const dash = document.createElement("canvas");
-  dash.width = 512;
-  dash.height = 256;
-  const ctx = dash.getContext("2d"),
-    texture = new T.CanvasTexture(dash);
-  texture.colorSpace = T.SRGBColorSpace;
-  mesh(
-    interior,
-    new T.PlaneGeometry(0.345, 0.161),
-    new T.MeshBasicMaterial({ map: texture }),
-    0.12,
-    eye - 0.3,
-    -0.379,
-  );
-  let lastSpeed = -1;
-  function instrument(c) {
-    const v = Math.round(Math.abs(c.v) * 3.6);
-    if (lastSpeed === v) return;
-    lastSpeed = v;
-    ctx.fillStyle = "#0f2331";
-    ctx.fillRect(0, 0, 512, 256);
-    ctx.font = "bold 32px Arial";
-    ctx.fillStyle = "#70f3d9";
-    ctx.fillText("M A R M A R A", 27, 46);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 112px Arial";
-    ctx.fillText(String(v), 24, 171);
-    ctx.font = "bold 34px Arial";
-    ctx.fillText("km/sa", 245, 170);
-    ctx.fillStyle = "#ffbc66";
-    ctx.fillText(c.v < 0 ? "R" : v ? "D" : "P", 432, 48);
-    for (let i = 0; i < 24; i++) {
-      ctx.fillStyle = i / 24 < v / spec.top ? "#6bf1d1" : "#395765";
-      ctx.fillRect(27 + i * 19, 205, 15, 17);
-    }
-    texture.needsUpdate = true;
-  }
-  for (const side of [-1, 1]) {
-    for (let i = -4; i <= 4; i++) {
-      let angle = i * 0.53;
+      leather,
+      chrome,
+      rubber,
+    });
+  else {
+    block(interior, leather, 0, eye - 0.43, -0.71, 2 * W, 0.35, 0.61, 0.08);
+    block(interior, chrome, 0, eye - 0.396, -0.398, 2 * W, 0.021, 0.018);
+    block(interior, paint, 0, eye - 0.414, -1.5, 1.75, 0.15, 1.37, 0.07);
+    const wheel = new T.Group();
+    wheel.position.set(-0.34, eye - 0.306, -0.38);
+    wheel.rotation.x = -0.29;
+    interior.add(wheel);
+    mesh(wheel, new T.TorusGeometry(0.177, 0.021, 8, 36), rubber);
+    block(wheel, leather, 0, 0, 0, 0.15, 0.112, 0.075, 0.024);
+    block(wheel, chrome, 0, 0.003, -0.01, 0.335, 0.028, 0.023);
+    block(wheel, trim, 0, -0.095, 0, 0.054, 0.16, 0.026);
+    for (let side of [-1, 1]) {
       block(
         interior,
-        bright(0x9de9f4),
-        -0.34 + side * 0.09 + Math.sin(angle) * 0.058,
-        eye - 0.231 + Math.cos(angle) * 0.058,
-        -0.482,
-        0.004,
-        0.014,
-        0.003,
-      ).rotation.z = -angle;
+        trim,
+        side * W * 0.96,
+        eye,
+        -0.61,
+        0.104,
+        1.72,
+        0.13,
+      ).rotation.x = -0.71;
+      mesh(
+        interior,
+        new T.CylinderGeometry(0.075, 0.075, 0.018, 28),
+        bright(0x1d4052),
+        -0.34 + side * 0.09,
+        eye - 0.229,
+        -0.5,
+      ).rotation.x = Math.PI / 2;
     }
+    block(interior, trim, 0.12, eye - 0.3, -0.42, 0.39, 0.205, 0.052, 0.018);
+    block(
+      interior,
+      bright(0x2b5766),
+      0.12,
+      eye - 0.3,
+      -0.39,
+      0.353,
+      0.17,
+      0.014,
+    );
+
+    const dash = document.createElement("canvas");
+    dash.width = 512;
+    dash.height = 256;
+    const ctx = dash.getContext("2d"),
+      texture = new T.CanvasTexture(dash);
+    texture.colorSpace = T.SRGBColorSpace;
+    mesh(
+      interior,
+      new T.PlaneGeometry(0.345, 0.161),
+      new T.MeshBasicMaterial({ map: texture }),
+      0.12,
+      eye - 0.3,
+      -0.379,
+    );
+    let lastSpeed = -1;
+    function instrument(c) {
+      const v = Math.round(Math.abs(c.v) * 3.6);
+      if (lastSpeed === v) return;
+      lastSpeed = v;
+      ctx.fillStyle = "#0f2331";
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.font = "bold 32px Arial";
+      ctx.fillStyle = "#70f3d9";
+      ctx.fillText("M A R M A R A", 27, 46);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 112px Arial";
+      ctx.fillText(String(v), 24, 171);
+      ctx.font = "bold 34px Arial";
+      ctx.fillText("km/sa", 245, 170);
+      ctx.fillStyle = "#ffbc66";
+      ctx.fillText(c.v < 0 ? "R" : v ? "D" : "P", 432, 48);
+      for (let i = 0; i < 24; i++) {
+        ctx.fillStyle = i / 24 < v / spec.top ? "#6bf1d1" : "#395765";
+        ctx.fillRect(27 + i * 19, 205, 15, 17);
+      }
+      texture.needsUpdate = true;
+    }
+    for (const side of [-1, 1]) {
+      for (let i = -4; i <= 4; i++) {
+        let angle = i * 0.53;
+        block(
+          interior,
+          bright(0x9de9f4),
+          -0.34 + side * 0.09 + Math.sin(angle) * 0.058,
+          eye - 0.231 + Math.cos(angle) * 0.058,
+          -0.482,
+          0.004,
+          0.014,
+          0.003,
+        ).rotation.z = -angle;
+      }
+    }
+    cabin = {
+      update(c) {
+        instrument(c);
+        wheel.rotation.z = -c.steer * 3;
+      },
+    };
   }
   const headlights = new T.SpotLight(0xfff4cd, 0, 44, 0.52, 0.54, 1.35);
   headlights.position.set(0, 0.8, -L);
@@ -437,13 +467,13 @@ export function vehicle(spec, index) {
   return {
     root,
     eye,
-    update(c, cockpit, lights) {
+    update(c, cockpit, lights, angle = 0) {
       root.position.set(c.x, c.h + 0.018 + (c.lift || 0), c.z);
-      if (cockpit) instrument(c);
+      if (hinge) hinge.rotation.y = -angle;
+      if (cockpit || angle > 0) cabin.update(c, lights, angle, cockpit);
       root.rotation.set(c.pitch, -c.yaw, c.roll, "YXZ");
       shell.visible = !cockpit;
-      interior.visible = cockpit;
-      wheel.rotation.z = -c.steer * 3;
+      interior.visible = cockpit || angle > 0;
       for (let [i, w] of wheels.entries()) {
         w.steer.position.y = (suv ? 0.38 : 0.333) + (c.travel?.[i] || 0);
         w.spin.rotation.x = c.spin;
