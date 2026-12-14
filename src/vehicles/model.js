@@ -1,3 +1,4 @@
+import { buildM5 } from "./m5.js";
 import { buildCLA } from "./cla-body.js";
 import { sedanCabin } from "./cabin.js";
 import { buildEgea } from "./egea.js";
@@ -54,8 +55,9 @@ export function vehicle(spec, index) {
   }
   const wheels = [];
   let hinge, cabin;
-  if (["cla", "egea"].includes(spec.body))
-    hinge = (spec.body === "cla" ? buildCLA : buildEgea)({
+  const build = { cla: buildCLA, egea: buildEgea, m5: buildM5 }[spec.body];
+  if (build)
+    hinge = build({
       outside,
       paint,
       beam,
@@ -482,7 +484,8 @@ export function vehicle(spec, index) {
       shell.visible = !cockpit;
       interior.visible = cockpit || angle > 0;
       for (let [i, w] of wheels.entries()) {
-        w.steer.position.y = (suv ? 0.38 : 0.333) + (c.travel?.[i] || 0);
+        w.steer.position.y =
+          (spec.radius ?? (suv ? 0.38 : 0.333)) + (c.travel?.[i] || 0);
         w.spin.rotation.x = c.spin;
         if (w.front) w.steer.rotation.y = -c.steer;
       }

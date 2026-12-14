@@ -1,16 +1,24 @@
 ﻿// Synthetic engine, latch and two-tone horn; no network fetches or sample licences.
-export function engineSpeed(car, throttle, dt, cla = false) {
+export function engineSpeed(car, throttle, dt, model) {
+  const m5 = model === "m5",
+    cla = model === "cla" || model === true;
   const speed = Math.abs(car.v) * 3.6;
-  const gear = Math.min(5, Math.floor(Math.round(speed) / 34));
+  const gear = m5
+    ? [54, 86, 119, 151, 181, 211, 239].filter((v) => speed >= v).length
+    : Math.min(5, Math.floor(Math.round(speed) / 34));
   const load = car.braking ? 0 : Math.abs(throttle);
   const target = Math.min(
-    cla ? 6600 : 4800,
+    m5 ? 7200 : cla ? 6600 : 4800,
     Math.max(
       cla ? 760 : 820,
       speed *
-        (cla ? [142, 84, 57, 44, 35, 27] : [102, 58, 41, 32, 26, 22])[gear],
+        (m5
+          ? [121, 77, 56, 44, 37, 32, 28, 25]
+          : cla
+            ? [142, 84, 57, 44, 35, 27]
+            : [102, 58, 41, 32, 26, 22])[gear],
     ) +
-      load * (cla ? 650 : 375),
+      load * (m5 ? 540 : cla ? 650 : 375),
   );
   car.rpm =
     (car.rpm || 820) + (target - (car.rpm || 820)) * (1 - Math.exp(-dt * 9));
@@ -123,7 +131,9 @@ export function vehicleAudio() {
     gain.gain.setTargetAtTime(0.195, ctx.currentTime, 0.009);
     horn = { gain, nodes };
   }
-  function start(cla = false) {
+  function start(model) {
+    const m5 = model === "m5",
+      cla = model === "cla" || model === true;
     if (!ctx || engine) return;
     for (let i = 0; i < 4; i++) hit(0.065 + i * 0.052, 0.105, 0.16, 154, 81);
     hit(0.045, 0.36, 0.18, 1120);
@@ -132,12 +142,17 @@ export function vehicleAudio() {
     const pulse = oscillator(body, 31);
     // Combustion pulses at twice crankshaft frequency, with weaker half-order vibration.
     const harmonics = new Float32Array(
-      cla
-        ? [0, 0.07, 0.91, 0.11, 0.64, 0.12, 0.28, 0.19, 0.23, 0.08, 0.05]
-        : [
-            0, 0.23, 0.86, 0.62, 0.48, 0.38, 0.21, 0.28, 0.15, 0.12, 0.07, 0.08,
-            0.04,
-          ],
+      m5
+        ? [
+            0, 0.32, 0.55, 0.27, 1, 0.12, 0.27, 0.15, 0.55, 0.17, 0.11, 0.08,
+            0.2,
+          ]
+        : cla
+          ? [0, 0.07, 0.91, 0.11, 0.64, 0.12, 0.28, 0.19, 0.23, 0.08, 0.05]
+          : [
+              0, 0.23, 0.86, 0.62, 0.48, 0.38, 0.21, 0.28, 0.15, 0.12, 0.07,
+              0.08, 0.04,
+            ],
     );
     pulse.setPeriodicWave(
       ctx.createPeriodicWave(new Float32Array(harmonics.length), harmonics),
@@ -153,6 +168,7 @@ export function vehicleAudio() {
       body,
       wind,
       road,
+      m5,
       cla,
       ignition: ctx.currentTime + 0.2,
     };
@@ -162,10 +178,13 @@ export function vehicleAudio() {
     const t = ctx.currentTime;
     if (t < engine.ignition) return;
     const rpm = car.rpm || 820;
-    const rev = rpm / (engine.cla ? 6600 : 4800);
+    const rev = rpm / (engine.m5 ? 7200 : engine.cla ? 6600 : 4800);
     const surge = Math.max(0, 1 - (t - engine.ignition) * 2.6);
     engine.pulse.frequency.setTargetAtTime(
-      (rpm + surge * (engine.cla ? 990 : 530) + 10 * Math.sin(t * 16)) / 30,
+      (rpm +
+        surge * (engine.m5 ? 1250 : engine.cla ? 990 : 530) +
+        10 * Math.sin(t * 16)) /
+        30,
       t,
       0.042,
     );

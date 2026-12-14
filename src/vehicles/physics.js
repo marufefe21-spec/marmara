@@ -93,7 +93,7 @@ export function drive(world, c, spec, dt, horizontal, gas, brake) {
       break;
     }
     Object.assign(c, { x, z, yaw, ...s });
-    c.spin -= d / 0.33;
+    c.spin -= d / (spec.radius ?? 0.33);
   }
   let sample = (side, front) => world.surface(...offset(c, side, front), c.h).h;
   // Four contact patches drive the sprung chassis and individual wheel travel.

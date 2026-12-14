@@ -45,7 +45,9 @@ export const fleet = [
     model: null,
   },
   {
-    name: "BMW M5 · Yeni kasa",
+    name: "BMW M5 · G90",
+    body: "m5",
+    radius: 0.36,
     type: "sport",
     length: 5.1,
     width: 1.97,

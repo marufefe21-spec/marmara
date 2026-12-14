@@ -1,3 +1,4 @@
+import { m5Dashboard } from "./m5-cabin.js";
 import { claDashboard } from "./cla-cabin.js";
 import { rearViews } from "./mirrors.js";
 import * as T from "three";
@@ -15,6 +16,7 @@ export function sedanCabin({
   chrome,
   rubber,
 }) {
+  const m5 = spec.body === "m5";
   const cla = spec.body === "cla";
   const group = (parent, x = 0, y = 0, z = 0) => {
     const g = new T.Group();
@@ -90,7 +92,7 @@ export function sedanCabin({
   box(fixed, trim, 0, 0.476, -0.08, 0.255, 0.335, 1.04, 0.065);
   box(fixed, satin, 0, 0.65, -0.166, 0.21, 0.023, 0.325, 0.011);
   box(fixed, dark, 0, 0.663, -0.166, 0.179, 0.026, 0.286, 0.012);
-  if (!cla) {
+  if (!cla && !m5) {
     bar(fixed, chrome, [0, 0.666, -0.19], [0, 0.786, -0.155], 0.017);
     box(fixed, leather, 0, 0.789, -0.155, 0.081, 0.073, 0.095, 0.035);
     box(fixed, satin, 0, 0.83, -0.155, 0.054, 0.008, 0.056, 0.004);
@@ -295,25 +297,26 @@ export function sedanCabin({
   bar(fixed, rubber, [0, 1.398, -0.39], [0, 1.329, -0.458], 0.014);
   box(fixed, dark, 0, 1.316, -0.44, 0.232, 0.071, 0.037, 0.018);
 
-  const dash = cla
-    ? claDashboard({
-        interior,
-        fixed,
-        driver,
-        wheel,
-        box,
-        disc,
-        ring,
-        bar,
-        display,
-        leather,
-        trim,
-        dark,
-        satin,
-        chrome,
-        graphite,
-      })
-    : fiatDashboard();
+  const dash =
+    cla || m5
+      ? (m5 ? m5Dashboard : claDashboard)({
+          interior,
+          fixed,
+          driver,
+          wheel,
+          box,
+          disc,
+          ring,
+          bar,
+          display,
+          leather,
+          trim,
+          dark,
+          satin,
+          chrome,
+          graphite,
+        })
+      : fiatDashboard();
   function fiatDashboard() {
     // Dashboard, twin binnacle and horizontal silver fascia.
     box(fixed, leather, 0, 0.776, -0.826, 1.603, 0.374, 0.594, 0.102);
@@ -523,7 +526,7 @@ export function sedanCabin({
       pivot.rotation.y = -angle;
       inside.visible = cockpit;
       wheel.rotation.z = -car.steer * 3;
-      if (cla) return dash.draw(car, lights);
+      if (dash.draw) return dash.draw(car, lights);
       const { gauges, dial, radio } = dash;
       const speed = Math.round(Math.abs(car.v) * 3.6);
       const gear =

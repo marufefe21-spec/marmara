@@ -17,7 +17,7 @@ export function garage(scene, camera, w, player, menu) {
     sound = $("#soundControls"),
     horn = $("#horn"),
     mute = $("#mute");
-  const detailed = () => ["cla", "egea"].includes(spec().body);
+  const detailed = () => ["cla", "m5", "egea"].includes(spec().body);
   function playHorn(on) {
     if (on && (!active || transition || !detailed() || menu.open)) return;
     if (on) audio.unlock();
@@ -51,7 +51,7 @@ export function garage(scene, camera, w, player, menu) {
 
   const ambient = document.createElement("label");
   ambient.innerHTML =
-    '<span></span><input aria-label="CLA ambiyans rengi" type="range" min="0" max="63" step="1" value="47">';
+    '<span></span><input aria-label="Araç ambiyans rengi" type="range" min="0" max="63" step="1" value="47">';
   const slider = ambient.querySelector("input");
   ambient.style.cssText =
     "display:none;margin-bottom:14px;align-items:center;gap:14px;flex-wrap:wrap";
@@ -84,7 +84,7 @@ export function garage(scene, camera, w, player, menu) {
     const i = select.selectedIndex;
     if (!cars.has(i)) cars.set(i, vehicle(spec(), i));
     model = cars.get(i);
-    ambient.style.display = spec().body === "cla" ? "flex" : "none";
+    ambient.style.display = model.setAmbient ? "flex" : "none";
     slider.oninput();
     car = parking(w, player, spec());
     if (car) {
@@ -165,7 +165,7 @@ export function garage(scene, camera, w, player, menu) {
   function enter() {
     if (detailed()) {
       sound.hidden = false;
-      audio.start(spec().body === "cla");
+      audio.start(spec().body);
     }
     lastYaw = car.yaw;
     active = true;
@@ -291,7 +291,7 @@ export function garage(scene, camera, w, player, menu) {
       drive(w, car, spec(), dt, right, throttle, stop || (gas && reverse));
 
     if (detailed() && !menu.open) {
-      const load = engineSpeed(car, throttle, dt, spec().body === "cla");
+      const load = engineSpeed(car, throttle, dt, spec().body);
       if (!paused) audio.update(car, load, inCabin);
     }
     const yawDiff = player.yaw - previousYaw;
